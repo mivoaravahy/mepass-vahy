@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'mg.mivoara.mepassadmin'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'mg.mivoara.mepassadmin'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        debug { }
+        release {
+            // APK/AAB de release nécessitent une clé de signature avant publication.
+            minifyEnabled false
+        }
+    }
+}
