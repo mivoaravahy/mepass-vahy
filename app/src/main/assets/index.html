@@ -641,7 +641,7 @@ function render() {
   dlg.onclick = ev => {
     if (ev.target === dlg) {
       const r = dlg.getBoundingClientRect();
-      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { dlg.close(); return; }
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { if (dlg.dataset.keep === "1") return; dlg.close(); return; }
     }
     const b = ev.target.closest("[data-m]"); if (!b) return;
     const id = b.closest("[data-id]").dataset.id;
@@ -879,9 +879,10 @@ function editDialog(e, presetNom, back) {
   const data = e ? { nom: e.nom, email: e.email, mot_de_passe: e.mot_de_passe, cle_acces: e.cle_acces, note: e.note }
                  : { nom: presetNom || "", email: "", mot_de_passe: "", cle_acces: "", note: "" };
   let i = 0;
-  const cancel = () => back ? settingsDialog() : d.close();
+  const cancel = () => { delete d.dataset.keep; back ? settingsDialog() : d.close(); };
 
   function finish() {
+    delete d.dataset.keep;
     const fd = { ...data, nom: (data.nom || "").trim() };
     if (e) Object.assign(e, fd); else entries.unshift({ id: uid(), ...fd });
     if (current !== null) current = svcKey(fd);
@@ -906,9 +907,14 @@ function editDialog(e, presetNom, back) {
     if (!d.open) d.showModal();
     const f = $("#sf"); f.focus(); f.setSelectionRange?.(f.value.length, f.value.length);
     const keep = () => { data[k] = f.value; };
+    const guard = () => {   // des valeurs saisies : un clic sur le flou ne ferme plus la fenêtre
+      const filled = f.value.trim() || STEPS.some(([kk]) => kk !== k && String(data[kk] || "").trim());
+      if (filled) d.dataset.keep = "1"; else delete d.dataset.keep;
+    };
+    guard();
     $("#cx").onclick = cancel;
     if (i > 0) $("#pv").onclick = () => { keep(); i--; step(); };
-    f.oninput = () => { f.style.outline = ""; $("#er").textContent = ""; };
+    f.oninput = () => { f.style.outline = ""; $("#er").textContent = ""; guard(); };
     const go = () => {
       keep();
       if (k === "email") {
