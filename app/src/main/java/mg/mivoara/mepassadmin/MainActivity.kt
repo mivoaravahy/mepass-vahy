@@ -38,6 +38,11 @@ class MainActivity : Activity() {
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = true
         webView.settings.allowContentAccess = false
+        // Zoom désactivé (pincement, boutons) et taille du texte fixe
+        webView.settings.setSupportZoom(false)
+        webView.settings.builtInZoomControls = false
+        webView.settings.displayZoomControls = false
+        webView.settings.textZoom = 100
         webView.webViewClient = WebViewClient()
         // Permet à la page (index.html) de changer la couleur des barres selon le thème choisi
         webView.addJavascriptInterface(BarBridge(), "AndroidBar")
