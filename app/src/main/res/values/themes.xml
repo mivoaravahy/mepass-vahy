@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Chemin : app/src/main/res/values/themes.xml
+  Le nom AppTheme correspond à android:theme="@style/AppTheme" de votre AndroidManifest.xml.
+  Si vous avez déjà un fichier de thème, gardez-le et copiez seulement les <item> ci-dessous.
+-->
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/splash_bg</item>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">#06122A</item>
+        <item name="android:navigationBarColor">#06122A</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#06122A</item>
     </style>
 </resources>
