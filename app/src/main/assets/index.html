@@ -941,6 +941,16 @@ function fitCrt() {
 }
 window.addEventListener("resize", fitCrt);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCrt);
+// Bouton Retour d'Android : renvoie true si la page a géré le retour, false pour quitter l'application
+window.__androidBack = function () {
+  const dlgs = document.querySelectorAll("dialog[open]");
+  if (dlgs.length) { dlgs[dlgs.length - 1].close(); return true; }   // fenêtre ouverte (paramètres, profil...) : on la ferme
+  if (menuOpen) { menuOpen = false; render(); return true; }
+  if (current !== null) { current = null; hl = null; window.scrollTo(0, 0); render(); return true; }
+  if (view !== "home") { view = "home"; query = ""; window.scrollTo(0, 0); render(); return true; }
+  return false;
+};
+
 load();
 seed();
 render();
