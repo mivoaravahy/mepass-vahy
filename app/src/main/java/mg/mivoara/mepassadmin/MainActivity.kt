@@ -117,7 +117,13 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        // La page gère d'abord le retour (fermer une fenêtre, revenir à l'accueil...).
+        // Si elle ne peut plus reculer, on quitte l'application.
+        webView.evaluateJavascript(
+            "(function(){return !!(window.__androidBack && window.__androidBack());})()"
+        ) { handled ->
+            if (handled != "true") finish()
+        }
     }
 
     companion object {
