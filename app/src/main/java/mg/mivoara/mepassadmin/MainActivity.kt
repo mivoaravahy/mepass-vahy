@@ -3,12 +3,15 @@ package mg.mivoara.mepassadmin
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -27,12 +30,17 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Barre d'état et barre de navigation : couleur du thème Féerie dès le démarrage
+        applyBarColor("#06122A")
+
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = true
         webView.settings.allowContentAccess = false
         webView.webViewClient = WebViewClient()
+        // Permet à la page (index.html) de changer la couleur des barres selon le thème choisi
+        webView.addJavascriptInterface(BarBridge(), "AndroidBar")
         webView.webChromeClient = object : WebChromeClient() {
             // Sans cette méthode, <input type="file"> ne fait rien dans une WebView
             override fun onShowFileChooser(
@@ -87,6 +95,34 @@ class MainActivity : Activity() {
         } else {
             webView.restoreState(savedInstanceState)
             splash.visibility = View.GONE
+        }
+    }
+
+    // Appelé depuis la page : AndroidBar.setBarColor("#06122a")
+    inner class BarBridge {
+        @JavascriptInterface
+        fun setBarColor(hex: String) {
+            runOnUiThread { applyBarColor(hex) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyBarColor(hex: String) {
+        val c = try { Color.parseColor(hex) } catch (e: IllegalArgumentException) { return }
+        window.statusBarColor = c
+        window.navigationBarColor = c
+        window.decorView.setBackgroundColor(c)
+        // Icônes sombres si la couleur est claire (thème Océan), blanches sinon
+        val light = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) > 160
+        if (Build.VERSION.SDK_INT >= 23) {
+            var f = window.decorView.systemUiVisibility
+            f = if (light) f or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                else f and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            if (Build.VERSION.SDK_INT >= 26) {
+                f = if (light) f or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    else f and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+            }
+            window.decorView.systemUiVisibility = f
         }
     }
 
