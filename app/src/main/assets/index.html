@@ -619,6 +619,11 @@ function applyPrefs() {
   document.documentElement.lang = prefs.lg;
   const r = document.documentElement.style;
   r.setProperty("--ds", prefs.ds); r.setProperty("--ts", prefs.ts); document.body.dataset.th = prefs.th; document.body.dataset.fs = prefs.fs; document.body.dataset.fx = FXS.some(x => x[0] === prefs.fs) ? prefs.fs : "none";
+  // Application Android : la barre d'état prend la couleur de l'en-tête du thème actif
+  try {
+    const bar = (getComputedStyle(document.body).getPropertyValue("--bg") || "").trim() || "#06122a";
+    if (window.AndroidBar) window.AndroidBar.setBarColor(bar);
+  } catch (e) {}
   const cmb = document.getElementById("cm"); if (cmb) cmb.innerHTML = hbIcon();
   if (typeof fitCrt === "function") requestAnimationFrame(fitCrt);
   try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {}
