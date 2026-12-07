@@ -5,14 +5,20 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ImageView
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var splash: ImageView
 
     // Callback en attente du choix de fichier (photo) demandé par la page web
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -20,11 +26,8 @@ class MainActivity : Activity() {
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         webView = WebView(this)
-        webView.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = true
@@ -37,7 +40,6 @@ class MainActivity : Activity() {
                 callback: ValueCallback<Array<Uri>>?,
                 params: FileChooserParams?
             ): Boolean {
-                // Annule une demande précédente restée sans réponse
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
                 return try {
@@ -55,12 +57,44 @@ class MainActivity : Activity() {
                 }
             }
         }
-        setContentView(webView)
+
+        // Image de démarrage affichée par-dessus la page, puis retirée en fondu
+        splash = ImageView(this)
+        splash.setImageResource(R.drawable.splash)   // pour l'autre image : R.drawable.splash_2
+        splash.scaleType = ImageView.ScaleType.CENTER_CROP
+        splash.setBackgroundColor(0xFF02030A.toInt())
+
+        val root = FrameLayout(this)
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        root.addView(
+            splash,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(root)
+
         if (savedInstanceState == null) {
             webView.loadUrl("file:///android_asset/index.html")
+            Handler(Looper.getMainLooper()).postDelayed({ hideSplash() }, SPLASH_MS)
         } else {
             webView.restoreState(savedInstanceState)
+            splash.visibility = View.GONE
         }
+    }
+
+    private fun hideSplash() {
+        if (isFinishing || splash.visibility == View.GONE) return
+        splash.animate().alpha(0f).setDuration(400).withEndAction {
+            splash.visibility = View.GONE
+        }.start()
     }
 
     @Deprecated("Deprecated in Android")
@@ -88,5 +122,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_FILE = 1001
+        private const val SPLASH_MS = 2200L   // durée d'affichage de l'image de démarrage
     }
 }
