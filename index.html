@@ -48,6 +48,16 @@ h1{font-size:calc(22px*var(--ts,1));margin:0}
 .ac{position:relative}
 .aclist{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:190px;overflow:auto;background:var(--fld);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.22);z-index:30;display:none}
 .aclist.on{display:block}
+.emw{display:flex;flex:1;min-width:0;gap:6px;position:relative;align-items:center}
+.emw .em-l{flex:1;min-width:0}
+.emw .em-b{flex:none;display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--fld);color:var(--ink);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:calc(14px*var(--ts,1));cursor:pointer}
+.emw .em-a{font-size:.8em}
+.emw[data-man="1"] .em-t{display:none}
+.emw .em-list{display:none;position:absolute;right:0;top:calc(100% + 4px);min-width:170px;z-index:30;background:var(--fld);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.25);overflow:hidden}
+.emw .em-list.on{display:block}
+.emw .em-list div{padding:12px;cursor:pointer;border-top:1px solid var(--line);color:var(--ink)}
+.emw .em-list div:first-child{border-top:0}
+.emw .em-list div:hover{background:var(--hov)}
 .aclist div{padding:11px 12px;cursor:pointer;border-top:1px solid var(--line)}
 .aclist div:first-child{border-top:0}
 .aclist div:hover{background:var(--hov)}
@@ -73,9 +83,9 @@ h1{font-size:calc(22px*var(--ts,1));margin:0}
 .bc img{width:100%;height:100%;object-fit:cover;display:block}
 .bub:active .bc{transform:scale(.92)}
 .bl{font-size:calc(13px*var(--ts,1));text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.adminfix{position:sticky;top:108px;z-index:14;background:transparent;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);margin:0 -16px;padding:0 16px 10px}   /* l'admin reste visible, fond flouté sans bande de couleur */
 .sec{font-size:calc(12px*var(--ts,1));letter-spacing:.8px;text-transform:uppercase;color:var(--mut);margin:16px 0 2px;font-weight:600}
-.sec.memfix{position:sticky;top:108px;z-index:13;background:transparent;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);margin:0 -16px;padding:12px 16px 6px}   /* « Membres » reste visible, fond flouté */
+.mscroll{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:24px 16px 110px;-webkit-mask-image:linear-gradient(transparent 0,#000 24px);mask-image:linear-gradient(transparent 0,#000 24px)}   /* seuls les membres défilent, ils s'estompent en douceur sous « Membres » */
+body.homefix{overflow:hidden}
 .adm{display:inline-block;font-size:calc(10px*var(--ts,1));font-weight:800;letter-spacing:.4px;color:#3a2a00;padding:2px 7px;border-radius:5px;background:linear-gradient(180deg,#f6d27a,#d89a2b)}
 .f select{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:calc(14px*var(--ts,1));background:var(--fld);color:var(--ink)}
 #sl{max-height:calc(340px*var(--ts,1));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -418,6 +428,9 @@ const I18N = {
   "Genre": "Gender",
   "Homme": "Male",
   "Langue": "Language",
+  "Manuelle": "Manual",
+  "nom": "name",
+  "Domaine": "Domain",
   "Visiter le site": "Visit the site",
   "Scanne le QR code ou ouvre le lien.": "Scan the QR code or open the link.",
   "Français, Malagasy": "French, Malagasy",
@@ -554,6 +567,9 @@ const I18N = {
   "Genre": "Lahy/Vavy",
   "Homme": "Lahy",
   "Langue": "Fiteny",
+  "Manuelle": "Amin'ny tanana",
+  "nom": "anarana",
+  "Domaine": "Faritra",
   "Visiter le site": "Tsidiho ny tranokala",
   "Scanne le QR code ou ouvre le lien.": "Alamino ny QR code na sokafy ny rohy.",
   "Français, Malagasy": "Frantsay, Malagasy",
@@ -789,6 +805,7 @@ function menuBar() {
   const panel = menuOpen ? `<div class="panel">
     <div class="o" data-nav="home">🏠 ${tr("Accueil")}</div>
     <div class="o" data-nav="list">📋 ${tr("Liste")}</div>
+    <div class="o" data-nav="tono">📜 Tononkalo</div>
     <div class="o" data-nav="settings">⚙ ${tr("Paramètres")}</div></div>` : "";
   return `<div class="dd"><button class="cm" id="cm" aria-expanded="${menuOpen}" aria-label="Menu">${hbIcon()}</button>${panel}</div>`;
 }
@@ -798,7 +815,7 @@ document.addEventListener("click", ev => {
   const nav = t.closest("[data-nav]");
   if (nav) {
     menuOpen = false; query = "";
-    if (nav.dataset.nav === "list" || nav.dataset.nav === "home") { view = nav.dataset.nav; current = null; window.scrollTo(0, 0); render(); }
+    if (nav.dataset.nav === "list" || nav.dataset.nav === "home" || nav.dataset.nav === "tono") { view = nav.dataset.nav; current = null; window.scrollTo(0, 0); render(); }
     else { render(); settingsDialog(); }
     return;
   }
@@ -878,11 +895,12 @@ function pinBox(title, msg, allowBio) {
 const warn = () => persistent ? "" : `<div class="card note">${tr("Le stockage du navigateur est indisponible : les données disparaîtront à la fermeture de la page.")}</div>`;
 
 function render() {
+  document.body.classList.remove("homefix");
   ensureIds();
   ensureRoles();
   const g = current !== null ? groups().find(x => x.key === current) : null;
   if (current !== null && !g) current = null;
-  current !== null ? renderService(g) : view === "list" ? renderMenu() : renderHome();
+  current !== null ? renderService(g) : view === "tono" ? renderTono() : view === "list" ? renderMenu() : renderHome();
   const add = $("#add"); if (add) add.onclick = () => editDialog(null, "");
   const dlg = $("#dlg");
   dlg.onclick = ev => {
@@ -919,9 +937,9 @@ function renderHome() {
       const ph = photoOf(s.items);
       return `<div class="bub" data-key="${esc(s.key)}"><div class="bc" style="${ph ? "" : "background:" + gradOf(s.key)}">${ph ? `<img src="${esc(ph)}" alt="">` : esc((s.name[0] || "?").toUpperCase())}</div><div class="bl">${esc(s.name)}</div>${s.admin ? '<span class="adm">ADMIN</span>' : ""}</div>`;
     };
-    const sec = (t, arr, cls) => arr.length ? `<div class="sec${cls ? " " + cls : ""}"${cls ? ' id="memfix"' : ""}>${t}</div><div class="grid">${arr.map(bub).join("")}</div>` : "";
+    const sec = (t, arr, cls) => !arr.length ? "" : cls ? `<div class="sec">${t}</div><div class="mscroll" id="mscroll"><div class="grid">${arr.map(bub).join("")}</div></div>` : `<div class="sec">${t}</div><div class="grid">${arr.map(bub).join("")}</div>`;
     const adm = sec(tr("Admin"), list.filter(x => x.admin));
-    return list.length ? (adm ? `<div class="adminfix" id="adminfix">${adm}</div>` : "") + sec(tr("Membres"), list.filter(x => !x.admin), "memfix")
+    return list.length ? adm + sec(tr("Membres"), list.filter(x => !x.admin), "memfix")
       : `<div class="card note">${tr("Aucune entrée. Clique sur la bulle + pour ajouter.")}</div>`;
   })()}
   <button class="fab" id="add" title="${tr("Ajouter")}" aria-label="${tr("Ajouter")}">+</button>
@@ -931,9 +949,16 @@ function renderHome() {
     const c = ev.target.closest(".bub"); if (!c) return;
     current = c.dataset.key; window.scrollTo(0, 0); render();
   };
-  // l'admin se colle juste sous la barre du haut (sa hauteur est mesurée)
-  const fixAdmin = () => { const a = $("#adminfix"), m = $("#memfix"), t = document.querySelector(".top"); if (!t) return; if (a) a.style.top = t.offsetHeight + "px"; if (m) m.style.top = (t.offsetHeight + (a ? a.offsetHeight : 0)) + "px"; };
-  fixAdmin(); setTimeout(fixAdmin, 60); window.onresize = fixAdmin;
+  // la zone des membres prend toute la place restante de l'écran et défile seule
+  const fit = () => { const m = $("#mscroll"); if (!m) return; const z = parseFloat(getComputedStyle($("main") || document.body).zoom) || 1; m.style.height = Math.max(120, (window.innerHeight - m.getBoundingClientRect().top) / z) + "px"; };
+  document.body.classList.add("homefix"); window.scrollTo(0, 0); fit(); setTimeout(fit, 60); window.onresize = fit;
+}
+
+// « Tononkalo » : projet à venir, écran vide (le nom n'est jamais traduit)
+function renderTono() {
+  const app = $("#app");
+  app.innerHTML = `<div class="top">${menuBar()}<span class="sp"></span><span class="note crt">Tononkalo</span><span style="width:44px;flex:none"></span></div>
+    <dialog id="dlg"></dialog>`;
 }
 
 function renderMenu() {
@@ -1090,6 +1115,32 @@ function settingsDialog(openKey) {
   };
 }
 
+// ===== Champ e-mail : nom + liste (@gmail.com / Manuelle) =====
+const EM_DOM = "@gmail.com";
+function emHtml(val, attrs) {
+  val = val || "";
+  const man = !!val && !/@gmail\.com$/i.test(val), loc = man ? val : val.replace(/@gmail\.com$/i, "");
+  return `<div class="emw" data-man="${man ? 1 : 0}"><input class="em-l" ${attrs || ""} autocomplete="off" autocapitalize="none" placeholder="${man ? "nom@domaine.com" : tr("nom")}" value="${esc(loc)}">
+    <button type="button" class="em-b" aria-label="${tr("Domaine")}"><span class="em-t">${EM_DOM}</span><span class="em-a">▲</span></button>
+    <div class="em-list"><div data-m="0">${EM_DOM}</div><div data-m="1">${tr("Manuelle")}</div></div></div>`;
+}
+function emGet(w) {
+  const l = w.querySelector(".em-l").value.trim();
+  if (!l) return "";
+  return w.dataset.man === "1" ? l : l + EM_DOM;   // @gmail.com : seulement le nom ; Manuelle : adresse complète
+}
+function emBind(w, onChange) {
+  const l = w.querySelector(".em-l"), b = w.querySelector(".em-b"), ls = w.querySelector(".em-list"), a = w.querySelector(".em-a");
+  const close = () => { ls.classList.remove("on"); a.textContent = "▲"; };
+  b.onclick = () => { const on = ls.classList.toggle("on"); a.textContent = on ? "▼" : "▲"; };
+  l.addEventListener("focus", close);
+  ls.onclick = ev => {
+    const it = ev.target.closest("[data-m]"); if (!it) return;
+    w.dataset.man = it.dataset.m; l.placeholder = it.dataset.m === "1" ? "nom@domaine.com" : tr("nom");
+    close(); l.focus(); if (onChange) onChange();
+  };
+  l.addEventListener("input", () => { if (w.dataset.man !== "1" && l.value.includes("@")) l.value = l.value.replace(/@.*/, ""); if (onChange) onChange(); });   // avec @gmail.com on ne tape que le nom
+}
 const validEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 const ERR_STYLE = 'color:var(--bad);font-size:calc(13px*var(--ts,1));margin:8px 0 10px;min-height:1.2em';
 function editForm(e, back) {
@@ -1100,7 +1151,7 @@ function editForm(e, back) {
   d.innerHTML = `<form id="ef">
     <h1 style="font-size:calc(18px*var(--ts,1));margin-bottom:10px">${tr("Modifier")}</h1>
     <div class="card" style="padding:4px 16px">
-      ${row(tr("Nom"), "nom")}${row(tr("E-mail"), "email")}${row(tr("Mot de passe"), "mot_de_passe", 1)}${row(tr("Clé d'accès"), "cle_acces", 1)}${row(tr("Note"), "note")}
+      ${row(tr("Nom"), "nom")}<div class="f"><span class="k">${tr("E-mail")}</span>${emHtml(e.email)}<input type="hidden" name="email" value="${esc(e.email)}"></div>${row(tr("Mot de passe"), "mot_de_passe", 1)}${row(tr("Clé d'accès"), "cle_acces", 1)}${row(tr("Note"), "note")}
       <div class="f"><span class="k">${tr("Rôle")}</span><select name="role"><option value="normal"${e.role === "admin" ? "" : " selected"}>${tr("Normal")}</option><option value="admin"${e.role === "admin" ? " selected" : ""}>Admin</option></select></div>
       <div class="f"><span class="k">ID</span><span class="v">${esc(e.idm || "")}</span><button type="button" data-cp>${tr("Copier")}</button></div>
     </div>
@@ -1109,7 +1160,8 @@ function editForm(e, back) {
   </form>`;
   if (!d.open) d.showModal();
   const form = $("#ef");
-  form.querySelector('input[name="email"]').oninput = ev => { ev.target.style.outline = ""; $("#er").textContent = ""; };
+  const emw = form.querySelector(".emw"), emh = form.querySelector('input[name="email"]');
+  emBind(emw, () => { emh.value = emGet(emw); emw.querySelector(".em-l").style.outline = ""; $("#er").textContent = ""; });
   form.onclick = ev => {
     const sh = ev.target.closest("[data-sh]");
     if (sh) { const i = sh.parentElement.querySelector("input"), hide = i.type === "password"; i.type = hide ? "text" : "password"; sh.textContent = hide ? tr("Cacher") : tr("Voir"); return; }
@@ -1122,7 +1174,7 @@ function editForm(e, back) {
     fd.nom = (fd.nom || "").trim();
     fd.email = (fd.email || "").trim();
     if (!fd.email || !validEmail(fd.email)) {
-      const inp = form.querySelector('input[name="email"]');
+      const inp = emw.querySelector(".em-l");
       $("#er").textContent = tr(fd.email ? "E-mail invalide : vérifie le format (exemple : nom@domaine.com)" : "E-mail obligatoire : saisis une adresse e-mail pour continuer"); inp.style.outline = "2px solid var(--bad)"; inp.focus();
       return;
     }
@@ -1184,6 +1236,7 @@ function editDialog(e, presetNom, back) {
       <h1 style="font-size:calc(20px*var(--ts,1));margin:6px 0 12px">${lab}</h1>
       ${k === "note"
         ? `<textarea id="sf" rows="3">${esc(data[k])}</textarea>`
+        : k === "email" ? emHtml(data.email, 'id="sf" enterkeyhint="next"')
         : `<input id="sf" autocomplete="off" enterkeyhint="${last ? "done" : "next"}" value="${esc(data[k])}">`}
       <div id="er" style="${ERR_STYLE}"></div>
       <div class="row" style="margin-top:4px">
@@ -1193,7 +1246,8 @@ function editDialog(e, presetNom, back) {
       </div></form>`;
     if (!d.open) d.showModal();
     const f = $("#sf"); f.focus(); f.setSelectionRange?.(f.value.length, f.value.length);
-    const keep = () => { data[k] = f.value; };
+    const emw = k === "email" ? d.querySelector(".emw") : null;
+    const keep = () => { data[k] = emw ? emGet(emw) : f.value; };
     const guard = () => {   // des valeurs saisies : un clic sur le flou ne ferme plus la fenêtre
       const filled = f.value.trim() || STEPS.some(([kk]) => kk !== k && String(data[kk] || "").trim());
       if (filled) d.dataset.keep = "1"; else delete d.dataset.keep;
@@ -1202,6 +1256,7 @@ function editDialog(e, presetNom, back) {
     $("#cx").onclick = cancel;
     if (i > 0) $("#pv").onclick = () => { keep(); i--; step(); };
     f.oninput = () => { f.style.outline = ""; $("#er").textContent = ""; guard(); };
+    if (emw) emBind(emw, () => { f.style.outline = ""; $("#er").textContent = ""; guard(); });
     const go = () => {
       keep();
       if (k === "email") {
