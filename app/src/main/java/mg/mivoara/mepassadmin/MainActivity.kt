@@ -46,6 +46,8 @@ class MainActivity : Activity() {
         webView.webViewClient = WebViewClient()
         // Permet à la page (index.html) de changer la couleur des barres selon le thème choisi
         webView.addJavascriptInterface(BarBridge(), "AndroidBar")
+        // Empreinte digitale du téléphone (ouvre l'application sans rien afficher à l'écran)
+        webView.addJavascriptInterface(BioBridge(this, webView), "AndroidBio")
         webView.webChromeClient = object : WebChromeClient() {
             // Sans cette méthode, <input type="file"> ne fait rien dans une WebView
             override fun onShowFileChooser(
