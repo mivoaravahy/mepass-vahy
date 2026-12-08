@@ -80,6 +80,9 @@ h1{font-size:calc(22px*var(--ts,1));margin:0}
 dialog.cf{width:min(360px,88vw);padding:22px 20px 18px;border:0;border-radius:18px;box-shadow:0 18px 48px rgba(0,0,0,.35)}
 dialog.cf::backdrop{background:rgba(0,0,0,.5)}
 .cf .ic{width:46px;height:46px;border-radius:50%;background:#fbe9e6;color:var(--bad);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;margin-bottom:12px}
+dialog.dn{text-align:center}
+dialog.dn .ic{margin:0 auto 12px;color:#ff4d4d;background:rgba(255,77,77,.16);font-size:26px}
+dialog.dn .ct,dialog.dn .cm2{text-align:center}
 .cf .ic.ok{background:#e4efe9;color:var(--acc)}
 .cf .ct{font-size:calc(19px*var(--ts,1));font-weight:700;margin-bottom:6px}
 .cf .cm2{margin:0 0 20px;color:var(--mut);font-size:calc(14.5px*var(--ts,1));word-break:break-word}
@@ -87,6 +90,21 @@ dialog.cf::backdrop{background:rgba(0,0,0,.5)}
 .cf .row button{flex:1;padding:11px 8px;border-radius:10px;font-weight:600}
 .cf button.dng{background:var(--bad);border-color:var(--bad)}
 .cf button.dng:hover{background:#8a2c22}
+dialog.pin{width:min(340px,90vw);padding:22px 20px 16px;border:0;border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.35);text-align:center}
+dialog.pin::backdrop{background:rgba(0,0,0,.55)}
+.pin .ct{font-size:calc(19px*var(--ts,1));font-weight:700;margin-bottom:4px}
+.pin .cm2{margin:0 0 12px;color:var(--mut);font-size:calc(14px*var(--ts,1));word-break:break-word}
+.pin .dots{display:flex;justify-content:center;gap:16px;margin:8px 0 6px}
+.pin .dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--mut);display:block}
+.pin .dots i.on{background:var(--acc);border-color:var(--acc)}
+.pin .pm{min-height:20px;font-size:calc(13.5px*var(--ts,1));color:var(--bad);margin-bottom:6px}
+.pin .kp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:280px;margin:0 auto}
+.pin .kp button{height:60px;font-size:calc(24px*var(--ts,1));font-weight:700;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:0 3px 0 var(--line),0 6px 12px rgba(0,0,0,.10);color:var(--ink);padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;transition:transform .08s,box-shadow .08s,background .08s}
+.pin .kp button:active{background:var(--acc);border-color:var(--acc);color:#fff;transform:translateY(3px);box-shadow:0 0 0 var(--line),0 2px 4px rgba(0,0,0,.12)}
+.pin .kp button.fn{background:var(--hov);font-size:calc(20px*var(--ts,1));color:var(--mut)}
+.pin .cx2{margin-top:10px;background:transparent;border:0;color:var(--mut);padding:8px 14px}
+.pin.shake .dots{animation:pshk .4s}
+@keyframes pshk{0%,100%{transform:none}20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
 .sub>summary{list-style:none;cursor:pointer;padding:12px 0;font-weight:600;display:flex;justify-content:space-between;align-items:center}
 .sub>summary::-webkit-details-marker{display:none}
 .sub>summary::after{content:"▾";color:var(--mut)}
@@ -412,6 +430,11 @@ const I18N = {
   "Annuler": "Cancel",
   "Le stockage du navigateur est indisponible : les données disparaîtront à la fermeture de la page.": "Browser storage is unavailable: the data will be lost when the page is closed.",
   "Supprimer ce membre ?": "Delete this member?",
+  "Désactiver l'empreinte ?": "Turn off the fingerprint?",
+  "« {name} » a bien été supprimé.": "“{name}” has been deleted.",
+  "Entre le code pour confirmer.": "Enter the code to confirm.",
+  "Tu peux aussi poser ton doigt sur le capteur.": "You can also place your finger on the sensor.",
+  "Code incorrect": "Wrong code",
   "« {name} » ({email}) sera supprimé définitivement.": "“{name}” ({email}) will be permanently deleted.",
   "sans e-mail": "no email",
   "Supprimer": "Delete",
@@ -541,6 +564,11 @@ const I18N = {
   "Annuler": "Foano",
   "Le stockage du navigateur est indisponible : les données disparaîtront à la fermeture de la page.": "Tsy misy fitahirizana ao amin'ny navigatera: ho foana ny angona rehefa akatona ny pejy.",
   "Supprimer ce membre ?": "Fafana ve ity mpikambana ity?",
+  "Désactiver l'empreinte ?": "Hovonoina ve ny rantsan-tanana?",
+  "« {name} » a bien été supprimé.": "Voafafa soa aman-tsara i « {name} ».",
+  "Entre le code pour confirmer.": "Ampidiro ny kaody mba hanamafisana.",
+  "Tu peux aussi poser ton doigt sur le capteur.": "Azonao atao koa ny mametraka ny rantsan-tananao eo amin'ny mpandray.",
+  "Code incorrect": "Diso ny kaody",
   "« {name} » ({email}) sera supprimé définitivement.": "Ho voafafa tanteraka i « {name} » ({email}).",
   "sans e-mail": "tsy misy mailaka",
   "Supprimer": "Fafao",
@@ -788,6 +816,56 @@ function confirmBox(title, msg, ok, danger) {
     d.showModal();
   });
 }
+// Confirmation de réussite (une seule action : OK)
+function doneBox(title, msg) {
+  return new Promise(res => {
+    const d = document.createElement("dialog"); d.className = "cf dn";
+    d.innerHTML = `<div class="ic">✕</div><div class="ct">${esc(title)}</div><p class="cm2">${esc(msg)}</p>
+      <div class="row"><button type="button" class="p" data-r="1">OK</button></div>`;
+    document.body.appendChild(d);
+    d.onclick = ev => { if (ev.target.closest("[data-r]")) d.close(); };
+    d.onclose = () => { d.remove(); res(); };
+    d.showModal();
+  });
+}
+// ===== Code de sécurité fixe (2004) : clavier numérique intégré (le clavier du téléphone ne s'ouvre pas) =====
+const PIN_CODE = "2004";   // code fixe : il ne peut pas être modifié ni réinitialisé
+let pinFails = 0, pinUntil = 0;
+function pinBox(title, msg, allowBio) {
+  return new Promise(res => {
+    const d = document.createElement("dialog"); d.className = "pin";
+    const keys = ["1","2","3","4","5","6","7","8","9","","0","⌫"].map(k => k === "" ? "<span></span>" : `<button type="button" class="${k === "⌫" ? "fn" : ""}" data-k="${k}" aria-label="${k}">${k}</button>`).join("");
+    const bio = !!allowBio && bioAvail();
+    d.innerHTML = `<div class="ct">${esc(title)}</div><p class="cm2">${esc(msg)}${bio ? " " + esc(tr("Tu peux aussi poser ton doigt sur le capteur.")) : ""}</p>
+      <div class="dots"><i></i><i></i><i></i><i></i></div><div class="pm" id="pm"></div>
+      <div class="kp">${keys}</div><button type="button" class="cx2" data-c="1">${esc(tr("Annuler"))}</button>`;
+    document.body.appendChild(d);
+    let val = "", r = false, done = false;
+    const dots = () => d.querySelectorAll(".dots i").forEach((x, i) => x.classList.toggle("on", i < val.length));
+    const finish = ok => { if (done) return; done = true; r = ok; d.close(); };
+    const bad = text => { d.querySelector("#pm").textContent = text; d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake"); val = ""; dots(); };
+    const press = k => {
+      if (done) return;
+      if (k === "⌫") { val = val.slice(0, -1); dots(); return; }
+      if (val.length >= 4) return;
+      const now = Date.now();
+      if (now < pinUntil) return bad(fmt("Trop d'essais. Réessaie dans {s} s.", { s: Math.ceil((pinUntil - now) / 1000) }));
+      val += k; d.querySelector("#pm").textContent = ""; dots();
+      if (val.length === 4) {
+        if (val === PIN_CODE) { pinFails = 0; setTimeout(() => finish(true), 120); }
+        else { pinFails++; if (pinFails >= 5) { pinFails = 0; pinUntil = Date.now() + 30000; bad(fmt("Trop d'essais. Réessaie dans {s} s.", { s: 30 })); } else bad(tr("Code incorrect")); }
+      }
+    };
+    d.onclick = ev => {
+      const k = ev.target.closest("[data-k]"); if (k) return press(k.dataset.k);
+      if (ev.target.closest("[data-c]")) finish(false);
+    };
+    d.addEventListener("cancel", () => { r = false; });
+    d.onclose = () => { if (bio) bioStop(); d.remove(); res(r); };
+    d.showModal();
+    if (bio) bioListen(() => finish(true));   // empreinte du téléphone reconnue : accepté aussi
+  });
+}
 const warn = () => persistent ? "" : `<div class="card note">${tr("Le stockage du navigateur est indisponible : les données disparaîtront à la fermeture de la page.")}</div>`;
 
 function render() {
@@ -808,8 +886,8 @@ function render() {
     if (b.dataset.m === "edit") return editDialog(entries.find(e => e.id === id), "", true);
     if (b.dataset.m === "del") {
       const en = entries.find(e => e.id === id); if (!en) return;
-      confirmBox(tr("Supprimer ce membre ?"), fmt("« {name} » ({email}) sera supprimé définitivement.", { name: svcName(en), email: en.email || tr("sans e-mail") }), tr("Supprimer"), true)
-        .then(ok => { if (!ok) return; entries = entries.filter(e => e.id !== id); save(); render(); settingsDialog("mod"); toast(tr("Membre supprimé")); });
+      pinBox(tr("Supprimer ce membre ?"), fmt("« {name} » ({email}) sera supprimé définitivement.", { name: svcName(en), email: en.email || tr("sans e-mail") }), true)
+        .then(ok => { if (!ok) return; entries = entries.filter(e => e.id !== id); save(); render(); settingsDialog("mod"); doneBox(tr("Membre supprimé"), fmt("« {name} » a bien été supprimé.", { name: svcName(en) })); });
     }
   };
   fitCrt();
@@ -912,7 +990,7 @@ function renderService(g) {
       b.textContent = hidden ? tr("Cacher") : tr("Voir"); return;
     }
     if (a === "edit") return editDialog(entries.find(e => e.id === id));
-    if (a === "del" && confirm(tr("Supprimer cette entrée ?"))) { entries = entries.filter(e => e.id !== id); save(); render(); }
+    if (a === "del") { const en = entries.find(e => e.id === id); pinBox(tr("Supprimer cette entrée ?"), tr("Entre le code pour confirmer."), true).then(ok => { if (!ok) return; entries = entries.filter(e => e.id !== id); save(); render(); doneBox(tr("Membre supprimé"), fmt("« {name} » a bien été supprimé.", { name: en ? svcName(en) : "" })); }); }
   };
 }
 
@@ -957,7 +1035,7 @@ function settingsDialog(openKey) {
   $("#cx").onclick = () => d.close();
   d.addEventListener("close", () => { if (!document.getElementById("gate")) bioStop(); }, { once: true });   // on arrête d'écouter si la fenêtre est fermée
   const bio1 = $("#bio1"); if (bio1) bio1.onclick = () => {
-    if (bioEnabled()) { try { localStorage.removeItem(BIO_KEY); } catch (e) {} toast(tr("Empreinte désactivée")); settingsDialog("bio"); return; }
+    if (bioEnabled()) { pinBox(tr("Désactiver l'empreinte ?"), tr("Entre le code pour confirmer."), false).then(ok => { if (!ok) return; try { localStorage.removeItem(BIO_KEY); } catch (e) {} toast(tr("Empreinte désactivée")); settingsDialog("bio"); }); return; }
     if (!bioAvail()) { toast(tr("Aucune empreinte enregistrée sur ce téléphone")); return; }
     $("#bnote").textContent = tr("Pose ton doigt sur le capteur pour valider…"); bio1.disabled = true;
     bioListen(() => { bioStop(); try { localStorage.setItem(BIO_KEY, "1"); } catch (e) {} toast(tr("Empreinte activée ✓")); settingsDialog("bio"); });   // activée seulement après une empreinte reconnue
