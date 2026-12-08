@@ -73,7 +73,9 @@ h1{font-size:calc(22px*var(--ts,1));margin:0}
 .bc img{width:100%;height:100%;object-fit:cover;display:block}
 .bub:active .bc{transform:scale(.92)}
 .bl{font-size:calc(13px*var(--ts,1));text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adminfix{position:sticky;top:108px;z-index:14;background:transparent;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);margin:0 -16px;padding:0 16px 10px}   /* l'admin reste visible, fond flouté sans bande de couleur */
 .sec{font-size:calc(12px*var(--ts,1));letter-spacing:.8px;text-transform:uppercase;color:var(--mut);margin:16px 0 2px;font-weight:600}
+.sec.memfix{position:sticky;top:108px;z-index:13;background:transparent;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);margin:0 -16px;padding:12px 16px 6px}   /* « Membres » reste visible, fond flouté */
 .adm{display:inline-block;font-size:calc(10px*var(--ts,1));font-weight:800;letter-spacing:.4px;color:#3a2a00;padding:2px 7px;border-radius:5px;background:linear-gradient(180deg,#f6d27a,#d89a2b)}
 .f select{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:calc(14px*var(--ts,1));background:var(--fld);color:var(--ink)}
 #sl{max-height:calc(340px*var(--ts,1));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -917,8 +919,9 @@ function renderHome() {
       const ph = photoOf(s.items);
       return `<div class="bub" data-key="${esc(s.key)}"><div class="bc" style="${ph ? "" : "background:" + gradOf(s.key)}">${ph ? `<img src="${esc(ph)}" alt="">` : esc((s.name[0] || "?").toUpperCase())}</div><div class="bl">${esc(s.name)}</div>${s.admin ? '<span class="adm">ADMIN</span>' : ""}</div>`;
     };
-    const sec = (t, arr) => arr.length ? `<div class="sec">${t}</div><div class="grid">${arr.map(bub).join("")}</div>` : "";
-    return list.length ? sec(tr("Admin"), list.filter(x => x.admin)) + sec(tr("Membres"), list.filter(x => !x.admin))
+    const sec = (t, arr, cls) => arr.length ? `<div class="sec${cls ? " " + cls : ""}"${cls ? ' id="memfix"' : ""}>${t}</div><div class="grid">${arr.map(bub).join("")}</div>` : "";
+    const adm = sec(tr("Admin"), list.filter(x => x.admin));
+    return list.length ? (adm ? `<div class="adminfix" id="adminfix">${adm}</div>` : "") + sec(tr("Membres"), list.filter(x => !x.admin), "memfix")
       : `<div class="card note">${tr("Aucune entrée. Clique sur la bulle + pour ajouter.")}</div>`;
   })()}
   <button class="fab" id="add" title="${tr("Ajouter")}" aria-label="${tr("Ajouter")}">+</button>
@@ -928,6 +931,9 @@ function renderHome() {
     const c = ev.target.closest(".bub"); if (!c) return;
     current = c.dataset.key; window.scrollTo(0, 0); render();
   };
+  // l'admin se colle juste sous la barre du haut (sa hauteur est mesurée)
+  const fixAdmin = () => { const a = $("#adminfix"), m = $("#memfix"), t = document.querySelector(".top"); if (!t) return; if (a) a.style.top = t.offsetHeight + "px"; if (m) m.style.top = (t.offsetHeight + (a ? a.offsetHeight : 0)) + "px"; };
+  fixAdmin(); setTimeout(fixAdmin, 60); window.onresize = fixAdmin;
 }
 
 function renderMenu() {
