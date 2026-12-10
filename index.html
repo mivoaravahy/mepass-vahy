@@ -267,6 +267,13 @@ body.tono .tlist.pad{padding-bottom:110px}
 .tadd .row{display:flex;gap:10px}
 .tadd .row button{flex:1;height:46px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;cursor:pointer}
 .tadd .row .b1{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.tadd .sb{border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.tadd .sb .h{display:flex;align-items:center;gap:6px}
+.tadd .sb .h b{flex:1;font-size:calc(14px*var(--ts,1));color:var(--mut)}
+.tadd .sb .h button{height:38px;min-width:42px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:calc(15px*var(--ts,1));cursor:pointer}
+.tadd .sb .h button:disabled{opacity:.35;cursor:default}
+.tadd .sb .h .dl{border:0;background:transparent;color:#ef4444;font-weight:700;font-size:calc(22px*var(--ts,1));min-width:38px;padding:0}
+.tadd .sadd{height:46px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;cursor:pointer;align-self:flex-start;padding:0 18px}
 .tadd .hint{margin:0;font-size:calc(13px*var(--ts,1));color:var(--mut)}
 .tdr{touch-action:none;position:fixed;left:0;right:0;bottom:0;z-index:9;box-sizing:border-box;max-width:34rem;margin:0 auto;padding:14px 16px 100px;border-radius:22px 22px 0 0;background:var(--card);border:1px solid var(--line);border-bottom:0;box-shadow:0 -10px 28px rgba(0,0,0,.25)}
 .tbd{position:fixed;inset:0;z-index:8;background:transparent}
@@ -622,11 +629,13 @@ const I18N = {
   "Ajouter un Tononkalo": "Add a Tononkalo",
   "Titre": "Title",
   "Texte": "Text",
+  "Un vers par ligne": "One line per verse",
   "Un vers par ligne, une ligne vide entre les strophes": "One verse per line, an empty line between stanzas",
   "Copier le JSON": "Copy the JSON",
   "Ajouté ✓": "Added ✓",
   "Annuler l'enregistrement ?": "Cancel saving?",
   "Le texte saisi sera perdu.": "The text you typed will be lost.",
+  "Supprimer l'andininy {n} ?": "Delete andininy {n}?",
   "Oui, annuler": "Yes, cancel",
   "La liste à jour des tononkalo est aussi envoyée dans le message, en texte (JSON).": "The up-to-date tononkalo list is also sent in the message, as text (JSON).",
   "Modifier le Tononkalo": "Edit the Tononkalo",
@@ -758,11 +767,13 @@ const I18N = {
   "Ajouter un Tononkalo": "Hanampy tononkalo",
   "Titre": "Lohateny",
   "Texte": "Soratra",
+  "Un vers par ligne": "Andalana iray isaky ny andalana",
   "Un vers par ligne, une ligne vide entre les strophes": "Andalana iray isaky ny andininy, andalana banga eo anelanelan'ny strophe",
   "Copier le JSON": "Adikao ny JSON",
   "Ajouté ✓": "Nampiana ✓",
   "Annuler l'enregistrement ?": "Foanana ny fitehirizana?",
   "Le texte saisi sera perdu.": "Ho very ny soratra nampidirinao.",
+  "Supprimer l'andininy {n} ?": "Fafana ve ny andininy {n} ?",
   "Oui, annuler": "Eny, foano",
   "La liste à jour des tononkalo est aussi envoyée dans le message, en texte (JSON).": "Alefa ao anaty hafatra ihany koa ny lisitry ny tononkalo vaovao (soratra JSON).",
   "Modifier le Tononkalo": "Ovaina ny tononkalo",
@@ -1283,7 +1294,8 @@ function tonoLoad(cb) {   // relit le fichier à chaque ouverture de l'écran
     cb();
   })();
 }
-const tonoFormVal = () => ["#ta_t", "#ta_w", "#ta_x"].map(q => { const e = document.querySelector(q); return e ? e.value.trim() : ""; }).join("\u0001");
+const tonoFormVal = () => ["#ta_t", "#ta_w"].map(q => { const e = document.querySelector(q); return e ? e.value.trim() : ""; }).concat([...document.querySelectorAll("#ta_s textarea")].map(e => e.value.trim()).join("\u0002")).join("\u0001");
+let tonoStr = [""];   // strophes du formulaire (une zone de texte par strophe)
 const tonoFormDirty = () => tonoFormVal() !== tonoInit;
 function tonoCancelAsk() {   // Annuler / bouton Retour du téléphone dans le formulaire
   const leave = () => { tonoAdd = false; tonoEdit = -1; window.scrollTo(0, 0); render(); tonoPing(); };
@@ -1320,19 +1332,45 @@ function renderTono() {
       <div class="tadd"><h3>${esc(tr(tonoEdit >= 0 ? "Modifier le Tononkalo" : "Ajouter un Tononkalo"))}</h3>
         <label>${esc(tr("Titre"))}<input id="ta_t" type="text" autocomplete="off"></label>
         <label>Mpanoratra<input id="ta_w" type="text" autocomplete="off"></label>
-        <label>${esc(tr("Texte"))}<textarea id="ta_x" rows="10" placeholder="${esc(tr("Un vers par ligne, une ligne vide entre les strophes"))}"></textarea></label>
+        <div id="ta_s" style="display:flex;flex-direction:column;gap:12px"></div>
+        <button type="button" class="sadd" id="ta_add">+ Hanampy andininy</button>
         <div class="row"><button type="button" class="b2" id="ta_c">${esc(tr("Annuler"))}</button><button type="button" class="b1" id="ta_ok">${esc(tr(tonoEdit >= 0 ? "Enregistrer" : "Ajouter"))}</button></div>
       </div>
       <dialog id="dlg"></dialog>`;
     const tp0 = app.querySelector(".top");
     if (tp0) document.documentElement.style.setProperty("--th", tp0.getBoundingClientRect().height + "px");
     const te = tonoEdit >= 0 ? TONOS[tonoEdit] : null;
-    if (te) { $("#ta_t").value = te.titre; $("#ta_w").value = te.ecr || ""; $("#ta_x").value = te.strophes.map(st => st.join("\n")).join("\n\n"); }
+    if (te) { $("#ta_t").value = te.titre; $("#ta_w").value = te.ecr || ""; }
+    tonoStr = te ? te.strophes.map(st => st.join("\n")) : [""];
+    if (!tonoStr.length) tonoStr = [""];
+    const sbox = $("#ta_s");
+    const drawStr = (focus) => {   // chaque strophe est un bloc séparé, avec ses boutons ↑ ↓ Supprimer
+      sbox.innerHTML = tonoStr.map((t, i) => `<div class="sb" data-s="${i}"><div class="h"><b>Andininy ${i + 1}</b>
+        <button type="button" data-a="up"${i === 0 ? " disabled" : ""}>↑</button><button type="button" data-a="dn"${i === tonoStr.length - 1 ? " disabled" : ""}>↓</button><button type="button" class="dl" data-a="del" aria-label="${esc(tr("Supprimer"))}">✕</button></div>
+        <textarea data-t="${i}" rows="${Math.max(4, t.split("\n").length + 1)}" placeholder="${esc(tr("Un vers par ligne"))}"></textarea></div>`).join("");
+      sbox.querySelectorAll("textarea").forEach((x, i) => { x.value = tonoStr[i]; });
+      if (focus != null) { const x = sbox.querySelector(`textarea[data-t="${focus}"]`); if (x) { x.focus(); x.scrollIntoView({ block: "center" }); } }
+    };
+    drawStr();
+    sbox.addEventListener("input", ev => { const x = ev.target.closest("textarea"); if (x) tonoStr[+x.dataset.t] = x.value; });
+    sbox.addEventListener("click", ev => {
+      const b = ev.target.closest("button[data-a]"); if (!b) return;
+      const i = +b.closest("[data-s]").dataset.s, mv = (a, z) => { const [x] = tonoStr.splice(a, 1); tonoStr.splice(z, 0, x); };
+      if (b.dataset.a === "up" && i > 0) mv(i, i - 1); else if (b.dataset.a === "dn" && i < tonoStr.length - 1) mv(i, i + 1);
+      else if (b.dataset.a === "del") {
+        const rm = () => { tonoStr.splice(i, 1); if (!tonoStr.length) tonoStr = [""]; drawStr(); };
+        if (tonoStr[i].trim()) confirmBox(fmt("Supprimer l'andininy {n} ?", { n: i + 1 }), tr("Le texte saisi sera perdu."), tr("Supprimer"), true).then(ok => { if (ok) rm(); });   // seulement s'il y a du texte
+        else rm();
+        return;
+      }
+      drawStr();
+    });
+    $("#ta_add").onclick = () => { tonoStr.push(""); drawStr(tonoStr.length - 1); };
     tonoInit = tonoFormVal();
     $("#ta_c").onclick = () => tonoCancelAsk();
     $("#ta_ok").onclick = () => {
       const titre = $("#ta_t").value.trim(), ecr = $("#ta_w").value.trim();
-      const strophes = $("#ta_x").value.replace(/\r\n?/g, "\n").split(/\n\s*\n/).map(b => b.split("\n").map(l => l.trim()).filter(Boolean)).filter(a => a.length);
+      const strophes = tonoStr.map(b => b.replace(/\r\n?/g, "\n").split("\n").map(l => l.trim()).filter(Boolean)).filter(a => a.length);
       if (!titre || !strophes.length) { toast(tr("Titre et texte requis")); return; }
       if (tonoEdit >= 0 && TONOS[tonoEdit]) {   // modification d'un poème existant
         const x = TONOS[tonoEdit];
