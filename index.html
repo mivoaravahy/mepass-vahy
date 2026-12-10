@@ -40,6 +40,9 @@ h1{font-size:calc(22px*var(--ts,1));margin:0}
 .panel .s:hover,.panel .m:hover{background:var(--hov)}
 .panel .none{padding:10px;font-size:calc(14px*var(--ts,1));color:var(--mut)}
 .card.dr{padding:0}
+.sl{display:flex;align-items:center;gap:10px;min-width:0}
+.si{flex:none;width:1.25em;height:1.25em;display:inline-flex;color:var(--ink)}
+.si svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}   /* icônes noir/blanc : suivent la couleur du texte (clair/sombre) */
 .dr>summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:600;font-size:calc(17px*var(--ts,1));display:flex;justify-content:space-between;align-items:center}
 .dr>summary::-webkit-details-marker{display:none}
 .dr>summary::after{content:"▾";color:var(--mut)}
@@ -208,7 +211,8 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tmenu button{display:flex;align-items:center;gap:10px;height:48px;padding:0 20px 0 16px;border-radius:24px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:calc(16px*var(--ts,1));cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .tmenu svg{width:22px;height:22px;fill:var(--acc)}
 .tlw{max-width:30rem;margin:0 auto;padding-top:6px}
-.tlw #tq{margin:0 0 4px}
+.tlw #tq{margin:0}
+.tsr{position:sticky;top:var(--th,108px);z-index:14;background:var(--bg);margin:0 -16px;padding:6px 16px 8px}   /* la recherche reste fixe sous l'en-tête : seule la liste défile */
 .tnr{text-align:center;opacity:.65;padding:22px 0;font-size:.95rem}
 .tlw .tlist{padding-top:6px}
 .tlist{max-width:30rem;margin:0 auto;padding:6px 0 150px;display:flex;flex-direction:column;gap:10px}
@@ -290,6 +294,10 @@ body.tono .tlist.pad{padding-bottom:110px}
 .trm button{padding:12px 14px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:calc(16px*var(--ts,1));text-align:left;cursor:pointer}
 .trm button:active{background:var(--hov)}
 .trm .dng{color:var(--bad)}
+.trm button{white-space:normal}
+.mdots{flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.mdots svg{width:24px;height:24px;fill:var(--ink)}
+.mdots:active{background:var(--hov)}
 .tdr .gr{width:42px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
 .tdr h3{margin:0 0 12px;font-size:calc(15px*var(--ts,1));font-weight:600;color:var(--mut)}
 .tdr .opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1350,6 +1358,22 @@ function tonoRowMenu(i, btn) {   // menu « ⋮ » : Modifier / Supprimer
   };
   app.appendChild(bk); app.appendChild(m);
 }
+function memberMenu(g, btn) {   // menu « ⋮ » de la page d'un membre : Modifier / Supprimer (code 2004 demandé, sans empreinte)
+  tonoRowMenuClose();
+  const r = btn.getBoundingClientRect(), app = $("#app"), many = g.items.length > 1;
+  const bk = document.createElement("div"); bk.id = "trb"; bk.className = "tbd"; bk.onclick = tonoRowMenuClose;
+  const m = document.createElement("div"); m.id = "trm"; m.className = "trm";
+  m.style.top = Math.min(r.bottom + 4, window.innerHeight - 110) + "px"; m.style.right = Math.max(8, window.innerWidth - r.right) + "px";
+  m.innerHTML = g.items.map(e => { const lb = many ? " · " + esc(e.email || tr("sans e-mail")) : ""; return `<button type="button" data-a="edit" data-id="${esc(e.id)}">${esc(tr("Modifier"))}${lb}</button><button type="button" data-a="del" data-id="${esc(e.id)}" class="dng">${esc(tr("Supprimer"))}${lb}</button>`; }).join("");
+  m.onclick = ev => {
+    const b = ev.target.closest("[data-a]"); if (!b) return;
+    tonoRowMenuClose();
+    const id = b.dataset.id, en = entries.find(e => e.id === id); if (!en) return;
+    if (b.dataset.a === "edit") { pinBox(tr("Modifier ce membre ?"), tr("Entre le code pour confirmer."), false).then(ok => { if (ok) editDialog(en); }); return; }
+    pinBox(tr("Supprimer cette entrée ?"), tr("Entre le code pour confirmer."), false).then(ok => { if (!ok) return; entries = entries.filter(e => e.id !== id); save(); render(); doneBox(tr("Membre supprimé"), fmt("« {name} » a bien été supprimé.", { name: svcName(en) })); });
+  };
+  app.appendChild(bk); app.appendChild(m);
+}
 function renderTono() {
   const app = $("#app"), t = TONOS[tonoSel];
   const rowOf = (x, i) => `<div class="tit${i === tonoSel ? " on" : ""}" data-i="${i}"><div class="tt"><b>${esc(x.titre)}</b>${x.ecr ? `<span class="wr">Mpanoratra : ${esc(x.ecr)}</span>` : ""}<span>${esc((x.strophes[0] || [""])[0])}</span></div><button type="button" class="tdots" data-d="${i}" aria-label="${esc(tr("Plus d'actions"))}"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button></div>`;
@@ -1425,7 +1449,7 @@ function renderTono() {
   }
   const an = tonoAnim; tonoAnim = "";
   const main = !tonoReady ? "" : tonoMode === "list" || !t
-    ? (TONOS.length ? `<div class="tlw"><input id="tq" type="search" autocomplete="off" placeholder="${esc(tr("Rechercher un tononkalo…"))}" value="${esc(tonoQ)}"><div class="tlist" id="tlist">${rows || noRes}</div></div>` : none)
+    ? (TONOS.length ? `<div class="tlw"><div class="tsr"><input id="tq" type="search" autocomplete="off" placeholder="${esc(tr("Rechercher un tononkalo…"))}" value="${esc(tonoQ)}"></div><div class="tlist" id="tlist">${rows || noRes}</div></div>` : none)
     : `<div class="poem${an}" data-pfx="${prefs.pfx}"><div class="tx">${t.strophes.map(st => `<p class="st">${st.map(esc).join("<br>")}</p>`).join("")}</div>${t.ecr ? `<p class="wr">Mpanoratra :<span>${esc(t.ecr)}</span></p>` : ""}</div>`;
   const menu = tonoMenu ? `<div class="tmenu"><button type="button" data-o="list">${ICO_LIST}${esc(tr("Liste"))}</button><button type="button" data-o="style">${ICO_STYLE}${esc(tr("Style"))}</button><button type="button" data-o="add">${ICO_ADD}${esc(tr("Ajouter"))}</button></div>` : "";
   const drawer = tonoStyle ? `<div class="tdr" id="tdr"><div class="gr"></div><h3>${esc(tr("Style du poème"))}</h3><div class="opts">${PFX.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.pfx === v ? "on" : ""}">${v === "none" ? esc(tr("Normal")) : l}</button>`).join("")}</div></div>` : "";
@@ -1555,7 +1579,7 @@ function renderMenu() {
 function renderService(g) {
   const app = $("#app");
   app.innerHTML = `
-  ${topBar(`<button id="back">${tr("← Retour")}</button>`)}
+  ${topBar(`<button type="button" class="mdots" id="mdots" aria-label="${esc(tr("Plus d'actions"))}"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>`)}
   <div class="row" style="gap:14px;margin-bottom:12px">${avatar(g.name, photoOf(g.items), "big")}
     <div><h1>${esc(g.name)}</h1>${g.admin ? '<span class="adm">ADMIN</span>' : ""}
     <div class="row" style="margin-top:6px"><button data-t="ph">${tr("Changer la photo")}</button>${photoOf(g.items) ? `<button data-t="rmph">${tr("Retirer")}</button>` : ""}</div></div></div>
@@ -1568,7 +1592,7 @@ function renderService(g) {
     </div>`).join("")}
   <dialog id="dlg"></dialog>`;
 
-  $("#back").onclick = () => { current = null; render(); };
+  $("#mdots").onclick = ev => memberMenu(g, ev.currentTarget);   // ⋮ : Modifier / Supprimer (le retour se fait par le menu ☰ ou le bouton retour du téléphone)
   app.onclick = ev => {
     const t = ev.target.closest("[data-t]");
     if (t) { if (t.dataset.t === "ph") return pickPhoto(g.key); if (t.dataset.t === "rmph") return setPhoto(g.key, ""); }
@@ -1595,28 +1619,28 @@ function settingsDialog(openKey) {
   const d = $("#dlg");
   if (!d) return;
   d.innerHTML = `<h1 style="font-size:calc(18px*var(--ts,1));margin-bottom:12px">${tr("Paramètres")}</h1>
-    <details class="card dr"><summary>${tr("Affichage et texte")}</summary><div class="in">
+    <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>${tr("Affichage et texte")}</span></summary><div class="in">
       <details class="sub"><summary>${tr("Affichage")}</summary><div class="sb"><div class="seg" data-p="ds">${DISP.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.ds === v ? "on" : ""}">${tr(l)}</button>`).join("")}</div></div></details>
       <details class="sub"><summary>${tr("Taille du texte")}</summary><div class="sb"><div class="seg" data-p="ts">${TXT.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.ts === v ? "on" : ""}">${tr(l)}</button>`).join("")}</div></div></details>
       <p class="note">${tr("Affichage : taille de toute l'interface. Texte : taille des caractères uniquement.")}</p></div></details>
-    <details class="card dr"${openKey === "lg" ? " open" : ""}><summary>${tr("Langue")}</summary><div class="in"><div class="seg" data-p="lg">${LANGS.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.lg === v ? "on" : ""}">${l}</button>`).join("")}</div></div></details>
-    <details class="card dr"><summary>${tr("Thème")}</summary><div class="in"><div class="seg" data-p="th">${THEMES.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.th === v ? "on" : ""}">${tr(l)}</button>`).join("")}</div></div></details>
-    <details class="card dr"><summary>${tr("Style du texte")}</summary><div class="in"><div class="seg stl" data-p="fs">${ALLSTY.map(([v, l]) => { const fx = FXS.some(x => x[0] === v); return `<button type="button" data-v="${v}" ${fx ? `data-fx="${v}"` : `data-fs="${v}"`} class="${fx ? "fxb " : ""}${prefs.fs === v ? "on" : ""}">${l}</button>`; }).join("")}</div></div></details>
-    <details class="card dr"${openKey === "bio" ? " open" : ""}><summary>${tr("Empreinte digitale")}</summary><div class="in">
+    <details class="card dr"${openKey === "lg" ? " open" : ""}><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>${tr("Langue")}</span></summary><div class="in"><div class="seg" data-p="lg">${LANGS.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.lg === v ? "on" : ""}">${l}</button>`).join("")}</div></div></details>
+    <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg></span>${tr("Thème")}</span></summary><div class="in"><div class="seg" data-p="th">${THEMES.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.th === v ? "on" : ""}">${tr(l)}</button>`).join("")}</div></div></details>
+    <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg></span>${tr("Style du texte")}</span></summary><div class="in"><div class="seg stl" data-p="fs">${ALLSTY.map(([v, l]) => { const fx = FXS.some(x => x[0] === v); return `<button type="button" data-v="${v}" ${fx ? `data-fx="${v}"` : `data-fs="${v}"`} class="${fx ? "fxb " : ""}${prefs.fs === v ? "on" : ""}">${l}</button>`; }).join("")}</div></div></details>
+    <details class="card dr"${openKey === "bio" ? " open" : ""}><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg></span>${tr("Empreinte digitale")}</span></summary><div class="in">
       <p class="note" id="bnote">${tr(bioAvail() ? "Ouvre l'application avec une empreinte enregistrée sur ce téléphone. Rien ne s'affiche sur l'écran de sécurité : il suffit de poser le doigt." : "Disponible seulement dans l'application Android, avec une empreinte enregistrée sur le téléphone.")}</p>
       ${bioAvail() ? `<div class="row"><button id="bio1"${bioEnabled() ? "" : ' class="p"'}>${tr(bioEnabled() ? "Désactiver" : "Activer")}</button></div>` : ""}</div></details>
-    <details class="card dr"${openKey === "mod" ? " open" : ""}><summary>${tr("Modifier / Supprimer")}</summary><div class="in">
+    <details class="card dr"${openKey === "mod" ? " open" : ""}><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></span>${tr("Modifier / Supprimer")}</span></summary><div class="in">
       <div class="stk"><input id="sq" placeholder="${tr("Rechercher un service ou un e-mail…")}" autocomplete="off"></div>
       <div id="sl">${editList("")}</div></div></details>
     ${window.__syncCard ? window.__syncCard(openKey) : ""}
-    <details class="card dr"><summary>${tr("Envoyer la liste des membres")}</summary><div class="in">
+    <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span>${tr("Envoyer la liste des membres")}</span></summary><div class="in">
       <p class="note">${fmt("Envoie automatiquement un message à {mail} avec la liste des noms des membres ({n}). Aucun mot de passe n'est envoyé.", { mail: MAIL_TO, n: entries.length })}</p>
       <p class="note">${esc(tr("La liste à jour des tononkalo est aussi envoyée dans le message, en texte (JSON)."))}</p>
       <button class="p" id="snd">${tr("Envoyer")}</button></div></details>
-    <details class="card dr"><summary>${tr("Réinitialiser aux valeurs par défaut")}</summary><div class="in">
+    <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>${tr("Réinitialiser aux valeurs par défaut")}</span></summary><div class="in">
       <p class="note">${fmt("Remet les {n} kaonty par défaut à leur état d'origine (ajoute celles qui manquent). Les autres entrées sont conservées.", { n: DEFAULTS.length })}</p>
       <button id="rs1">${tr("Réinitialiser")}</button></div></details>
-    <details class="card dr"><summary>${tr("Visiter le site")}</summary><div class="in" style="text-align:center">
+    <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>${tr("Visiter le site")}</span></summary><div class="in" style="text-align:center">
       <p class="note">${tr("Scanne le QR code ou ouvre le lien.")}</p>
       <img src="data:image/png;base64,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CDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARKy99749BPwWa62Pf+PEJ1ea44Qpf2NT9uOEKfdjytmeULofU5Tuxyle7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAEPHeHmCatdbtEfghe+/bIzzPc+aOTVnLiTlO7Efpu7Wn55W+uSnsx1xe7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAEPHeHqBo7317hJy11u0Rnuc5c7ZT1nLClLU4l6/sx1el/+TSWvgZXuwAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABDx3h6A7621bo9wzN779gjHTDmXE3NMOZcTc5T2Y8pappzLlG+upLSnU77bSbzYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAg4r09APzX7L1vj3DMlLVMmWOtdXuE53nmzDHlXEqmnC1zebEDAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAEDEe3sA+K9Za90eYZS99+0RnudpncuUPZ2idLYl7unP8GIHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AICI9/YAfG/vfXsEBjtxP9ZaI+Y4YcpapswxxZT9mHK2U9iPNi92AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIeG8PULTWuj0Cce7YV3vv2yM8z3NmjtLZ2o+vptzTE3s6ZS38yYsdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAi1t573x4CAIDPebEDAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBE/B/hpyUhwMp9CAAAAABJRU5ErkJggg==" alt="QR code" width="200" height="200" style="display:block;margin:10px auto;width:200px;max-width:70%;height:auto;background:#fff;border-radius:10px;padding:6px;box-sizing:content-box">
       <a href="https://mivoaravahy.github.io/mepass-vahy/" target="_blank" rel="noopener" style="word-break:break-all">https://mivoaravahy.github.io/mepass-vahy/</a></div></details>

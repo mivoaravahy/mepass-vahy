@@ -241,7 +241,7 @@
       ? '<p class="note">Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br><span id="sbstat">' + statusText() + '</span></p>' +
         '<div class="row"><button class="p" id="sbnow">Synchroniser maintenant</button><button id="sbout">Se déconnecter</button></div>'
       : '<p class="note">Non connecté.</p>';
-    return '<details class="card dr"' + (openKey === "sync" ? " open" : "") + '><summary>☁ Synchronisation</summary><div class="in">' + body + '</div></details>';
+    return '<details class="card dr"' + (openKey === "sync" ? " open" : "") + '><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Synchronisation</span></summary><div class="in">' + body + '</div></details>';
   };
   window.__syncBind = function (d) {
     var now = d.querySelector("#sbnow");
