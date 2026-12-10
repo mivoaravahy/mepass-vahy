@@ -469,6 +469,10 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 const svcKey = e => (e.nom || "").trim().toLowerCase();
 const svcName = e => (e.nom || "").trim() || tr("Sans nom");
+const emKey = s => String(s || "").trim().toLowerCase();
+// un membre ne peut pas avoir deux cartes avec le même e-mail
+const dupCard = (nom, email, exceptId) => emKey(email) && entries.find(x => x.id !== exceptId && svcKey(x) === svcKey({ nom }) && emKey(x.email) === emKey(email));
+const DUP_MSG = "Ce membre a déjà une carte avec cet e-mail : un e-mail = une seule carte. Supprime l'autre d'abord.";
 
 const openSet = new Set();
 function genId() {
@@ -478,8 +482,7 @@ function genId() {
 const ROLE_KEY = "coffre.roles.v1";
 function ensureRoles() {
   try { if (localStorage.getItem(ROLE_KEY)) return; } catch (e) { return; }
-  const adm = DEFAULTS[0].email.toLowerCase();
-  entries.forEach(e => { if (!e.role) e.role = (e.email || "").toLowerCase() === adm ? "admin" : "normal"; });
+  entries.forEach(e => { if (!e.role) e.role = "normal"; });
   save();
   try { localStorage.setItem(ROLE_KEY, "1"); } catch (e) {}
 }
@@ -883,30 +886,6 @@ function applyPrefs() {
   try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {}
 }
 applyPrefs();
-const DEFAULTS = [
-  { nom: "Mivoara", role: "admin", email: "mivoaravahy@gmail.com", mot_de_passe: "mivoara16", cle_acces: "802d1384b6245900ffe9e41db2db8300532429ffd66e6430cd062bb9b5912642", note: "" },
-  { nom: "Tsiaro", role: "normal", email: "rakotofitiavana04@gmail.com", mot_de_passe: "tsiaro16", cle_acces: "b325c3e7b7fa8639e3d370cef3291fc6e9146548f976cf37dd993620156c1f2c", note: "" },
-  { nom: "Didier", role: "normal", email: "felicityvahy@gmail.com", mot_de_passe: "didier16", cle_acces: "bb8396c855837fe8b985711e5816022173e89b833423af2cdc9f6e6a941c87de", note: "" },
-  { nom: "Faniry", role: "normal", email: "vahymivka@gmail.com", mot_de_passe: "mivoara16", cle_acces: "cc5cfc7c4d6fa7bfb003ef4f180cc54f50f29cfb07919391dc6130a71921ea2e", note: "" }
-];
-// Ajoute les entrées par défaut une seule fois (sans doublon d'e-mail)
-function seed() {
-  // Donne le nom par défaut aux entrées existantes sans nom, selon leur e-mail
-  let changed = false;
-  entries.forEach(e => {
-    if ((e.nom || "").trim()) return;
-    const df = DEFAULTS.find(d => d.email.toLowerCase() === (e.email || "").toLowerCase());
-    if (df) { e.nom = df.nom; changed = true; }
-  });
-  if (changed) save();
-  try { if (localStorage.getItem(SEED_KEY)) return; } catch (e) { if (memStore) return; }
-  DEFAULTS.forEach(d => {
-    if (!entries.some(e => (e.email || "").toLowerCase() === d.email.toLowerCase())) entries.push({ id: uid(), ...d });
-  });
-  save();
-  try { localStorage.setItem(SEED_KEY, "1"); } catch (e) {}
-}
-
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(entries)); }
   catch (e) { persistent = false; memStore = entries; }
@@ -1121,12 +1100,8 @@ function render() {
     }
     const b = ev.target.closest("[data-m]"); if (!b) return;
     const id = b.closest("[data-id]").dataset.id;
-    if (b.dataset.m === "edit") { const en = entries.find(e => e.id === id); pinBox(tr("Modifier ce membre ?"), tr("Entre le code pour confirmer."), false).then(ok => { if (ok) editDialog(en, "", true); }); return; }
-    if (b.dataset.m === "del") {
-      const en = entries.find(e => e.id === id); if (!en) return;
-      pinBox(tr("Supprimer ce membre ?"), fmt("« {name} » ({email}) sera supprimé définitivement.", { name: svcName(en), email: en.email || tr("sans e-mail") }), true)
-        .then(ok => { if (!ok) return; entries = entries.filter(e => e.id !== id); save(); render(); settingsDialog("mod"); doneBox(tr("Membre supprimé"), fmt("« {name} » a bien été supprimé.", { name: svcName(en) })); });
-    }
+    if (b.dataset.m === "edit") return memberEdit(id, true);
+    if (b.dataset.m === "del") return memberDelete(id, true);
   };
   fitCrt();
   if (hl) { const c = document.querySelector(`.card[data-id="${CSS.escape(hl)}"]`); hl = null; if (c) { c.classList.add("hl"); c.scrollIntoView({ block: "center" }); setTimeout(() => c.classList.remove("hl"), 1800); } }
@@ -1358,19 +1333,32 @@ function tonoRowMenu(i, btn) {   // menu « ⋮ » : Modifier / Supprimer
   };
   app.appendChild(bk); app.appendChild(m);
 }
-function memberMenu(g, btn) {   // menu « ⋮ » de la page d'un membre : Modifier / Supprimer (code 2004 demandé, sans empreinte)
+// Modifier / Supprimer : MÊME fonctionnement dans Paramètres › Modifier / Supprimer et dans le menu ⋮ du membre (code 2004, sans empreinte)
+function memberEdit(id, back) {   // back = true : on revient à la liste des Paramètres ensuite
+  const en = entries.find(e => e.id === id); if (!en) return;
+  pinBox(tr("Modifier ce membre ?"), tr("Entre le code pour confirmer."), false).then(ok => { if (ok) editDialog(en, "", back); });
+}
+function memberDelete(id, back) {
+  const en = entries.find(e => e.id === id); if (!en) return;
+  pinBox(tr("Supprimer ce membre ?"), fmt("« {name} » ({email}) sera supprimé définitivement.", { name: svcName(en), email: en.email || tr("sans e-mail") }), false)
+    .then(ok => { if (!ok) return; entries = entries.filter(e => e.id !== id); save(); render(); if (current === null) window.scrollTo(0, 0); if (back) settingsDialog("mod"); doneBox(tr("Membre supprimé"), fmt("« {name} » a bien été supprimé.", { name: svcName(en) })); });
+}
+function memberMenu(g, btn) {   // « ⋮ » de la page d'un membre : petit menu sous le bouton (même style que le ⋮ des tononkalo)
   tonoRowMenuClose();
-  const r = btn.getBoundingClientRect(), app = $("#app"), many = g.items.length > 1;
+  const r = btn.getBoundingClientRect(), app = $("#app");
   const bk = document.createElement("div"); bk.id = "trb"; bk.className = "tbd"; bk.onclick = tonoRowMenuClose;
   const m = document.createElement("div"); m.id = "trm"; m.className = "trm";
   m.style.top = Math.min(r.bottom + 4, window.innerHeight - 110) + "px"; m.style.right = Math.max(8, window.innerWidth - r.right) + "px";
-  m.innerHTML = g.items.map(e => { const lb = many ? " · " + esc(e.email || tr("sans e-mail")) : ""; return `<button type="button" data-a="edit" data-id="${esc(e.id)}">${esc(tr("Modifier"))}${lb}</button><button type="button" data-a="del" data-id="${esc(e.id)}" class="dng">${esc(tr("Supprimer"))}${lb}</button>`; }).join("");
+  m.innerHTML = `<button type="button" data-a="edit">${esc(tr("Modifier"))}</button><button type="button" data-a="del" class="dng">${esc(tr("Supprimer"))}</button>`;
+  const run = (a, id) => a === "edit" ? memberEdit(id, false) : memberDelete(id, false);
   m.onclick = ev => {
+    ev.stopPropagation();   // le clic ne doit pas remonter jusqu'à la page du membre
+    const c = ev.target.closest("[data-id]");   // 2e étape (plusieurs cartes) : choix de la carte
+    if (c) { tonoRowMenuClose(); return run(m.dataset.act, c.dataset.id); }
     const b = ev.target.closest("[data-a]"); if (!b) return;
-    tonoRowMenuClose();
-    const id = b.dataset.id, en = entries.find(e => e.id === id); if (!en) return;
-    if (b.dataset.a === "edit") { pinBox(tr("Modifier ce membre ?"), tr("Entre le code pour confirmer."), false).then(ok => { if (ok) editDialog(en); }); return; }
-    pinBox(tr("Supprimer cette entrée ?"), tr("Entre le code pour confirmer."), false).then(ok => { if (!ok) return; entries = entries.filter(e => e.id !== id); save(); render(); doneBox(tr("Membre supprimé"), fmt("« {name} » a bien été supprimé.", { name: svcName(en) })); });
+    if (g.items.length === 1) { tonoRowMenuClose(); return run(b.dataset.a, g.items[0].id); }   // une seule carte : on agit directement
+    m.dataset.act = b.dataset.a;
+    m.innerHTML = g.items.map((e, n) => `<button type="button" data-id="${esc(e.id)}"${b.dataset.a === "del" ? ' class="dng"' : ""}>${n + 1}. ${esc(e.email || tr("sans e-mail"))}</button>`).join("");
   };
   app.appendChild(bk); app.appendChild(m);
 }
@@ -1585,9 +1573,10 @@ function renderService(g) {
     <div class="row" style="margin-top:6px"><button data-t="ph">${tr("Changer la photo")}</button>${photoOf(g.items) ? `<button data-t="rmph">${tr("Retirer")}</button>` : ""}</div></div></div>
   <div class="card" style="padding:4px 16px">${field("ID", g.items[0].idm)}</div>
   ${warn()}
-  ${g.items.map(e => `
+  ${g.items.some((e, n) => emKey(e.email) && g.items.findIndex(x => emKey(x.email) === emKey(e.email)) !== n) ? `<div class="card note" style="color:var(--bad)">⚠ ${esc(tr("Deux cartes ont le même e-mail : supprime-en une (menu ⋮ › Supprimer)."))}</div>` : ""}
+  ${g.items.map((e, n) => `
     <div class="card" data-id="${esc(e.id)}">
-      <div class="t">${esc(e.email || "(" + tr("sans e-mail") + ")")}</div>
+      <div class="t">${g.items.length > 1 ? (n + 1) + ". " : ""}${esc(e.email || "(" + tr("sans e-mail") + ")")}</div>
       ${field(tr("E-mail"), e.email)}${field(tr("Mot de passe"), e.mot_de_passe, true)}${field(tr("Clé d'accès"), e.cle_acces, true)}${field(tr("Note"), e.note)}
     </div>`).join("")}
   <dialog id="dlg"></dialog>`;
@@ -1597,6 +1586,7 @@ function renderService(g) {
     const t = ev.target.closest("[data-t]");
     if (t) { if (t.dataset.t === "ph") return pickPhoto(g.key); if (t.dataset.t === "rmph") return setPhoto(g.key, ""); }
     const b = ev.target.closest("button[data-a]"); if (!b) return;
+    if (b.closest("#trm")) return;   // boutons du menu ⋮ : déjà traités par memberMenu (sinon le code était demandé 2 fois et « Modifier » ouvrait une nouvelle inscription)
     const a = b.dataset.a, card = b.closest(".card"), id = card?.dataset.id;
     if (a === "copy") return copy(b.closest(".f").querySelector(".v").dataset.v);
     if (a === "show") {
@@ -1637,9 +1627,6 @@ function settingsDialog(openKey) {
       <p class="note">${fmt("Envoie automatiquement un message à {mail} avec la liste des noms des membres ({n}). Aucun mot de passe n'est envoyé.", { mail: MAIL_TO, n: entries.length })}</p>
       <p class="note">${esc(tr("La liste à jour des tononkalo est aussi envoyée dans le message, en texte (JSON)."))}</p>
       <button class="p" id="snd">${tr("Envoyer")}</button></div></details>
-    <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>${tr("Réinitialiser aux valeurs par défaut")}</span></summary><div class="in">
-      <p class="note">${fmt("Remet les {n} kaonty par défaut à leur état d'origine (ajoute celles qui manquent). Les autres entrées sont conservées.", { n: DEFAULTS.length })}</p>
-      <button id="rs1">${tr("Réinitialiser")}</button></div></details>
     <details class="card dr"><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>${tr("Visiter le site")}</span></summary><div class="in" style="text-align:center">
       <p class="note">${tr("Scanne le QR code ou ouvre le lien.")}</p>
       <img src="data:image/png;base64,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CDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARKy99749BPwWa62Pf+PEJ1ea44Qpf2NT9uOEKfdjytmeULofU5Tuxyle7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAEPHeHmCatdbtEfghe+/bIzzPc+aOTVnLiTlO7Efpu7Wn55W+uSnsx1xe7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAEPHeHqBo7317hJy11u0Rnuc5c7ZT1nLClLU4l6/sx1el/+TSWvgZXuwAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABDx3h6A7621bo9wzN779gjHTDmXE3NMOZcTc5T2Y8pappzLlG+upLSnU77bSbzYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAg4r09APzX7L1vj3DMlLVMmWOtdXuE53nmzDHlXEqmnC1zebEDAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAEDEe3sA+K9Za90eYZS99+0RnudpncuUPZ2idLYl7unP8GIHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AICI9/YAfG/vfXsEBjtxP9ZaI+Y4YcpapswxxZT9mHK2U9iPNi92AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIeG8PULTWuj0Cce7YV3vv2yM8z3NmjtLZ2o+vptzTE3s6ZS38yYsdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAi1t573x4CAIDPebEDAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBECDsAgAhhBwAQIewAACKEHQBAhLADAIgQdgAAEcIOACBC2AEARAg7AIAIYQcAECHsAAAihB0AQISwAwCIEHYAABHCDgAgQtgBAEQIOwCACGEHABAh7AAAIoQdAECEsAMAiBB2AAARwg4AIELYAQBE/B/hpyUhwMp9CAAAAABJRU5ErkJggg==" alt="QR code" width="200" height="200" style="display:block;margin:10px auto;width:200px;max-width:70%;height:auto;background:#fff;border-radius:10px;padding:6px;box-sizing:content-box">
@@ -1661,12 +1648,6 @@ function settingsDialog(openKey) {
     if (!bioAvail()) { toast(tr("Aucune empreinte enregistrée sur ce téléphone")); return; }
     $("#bnote").textContent = tr("Pose ton doigt sur le capteur pour valider…"); bio1.disabled = true;
     bioListen(() => { bioStop(); try { localStorage.setItem(BIO_KEY, "1"); } catch (e) {} toast(tr("Empreinte activée ✓")); settingsDialog("bio"); });   // activée seulement après une empreinte reconnue
-  };
-  $("#rs1").onclick = async () => {
-    if (!await pinBox(tr("Réinitialiser aux valeurs par défaut ?"), tr("Toutes les entrées seront supprimées et seules les entrées par défaut seront remises, avec leurs valeurs d'origine. Cette action est définitive."), true)) return;   // code 2004 ou empreinte
-    entries = DEFAULTS.map(df => ({ id: uid(), ...df }));   // tout est remplacé par les valeurs par défaut
-    current = null; view = "home"; query = ""; openSet.clear();
-    save(); d.close(); render(); toast(tr("Valeurs par défaut rétablies"));
   };
   $("#snd").onclick = async ev => {
     const btn = ev.currentTarget, nm = entries.length;
@@ -1760,6 +1741,7 @@ function editForm(e, back) {
       $("#er").textContent = tr(fd.email ? "E-mail invalide : vérifie le format (exemple : nom@domaine.com)" : "E-mail obligatoire : saisis une adresse e-mail pour continuer"); inp.style.outline = "2px solid var(--bad)"; inp.focus();
       return;
     }
+    if (dupCard(fd.nom, fd.email, e.id)) { const inp = emw.querySelector(".em-l"); $("#er").textContent = tr(DUP_MSG); inp.style.outline = "2px solid var(--bad)"; return; }
     Object.assign(e, fd);
     if (e.role === "admin") entries.forEach(x => { if (x !== e) x.role = "normal"; });   // un seul admin
     if (current !== null) current = svcKey(e);
@@ -1850,6 +1832,7 @@ function editDialog(e, presetNom, back) {
         data.email = data.email.trim();
         if (!data.email) { $("#er").textContent = tr("E-mail obligatoire : saisis une adresse e-mail pour continuer"); f.style.outline = "2px solid var(--bad)"; f.focus(); return; }
         if (!validEmail(data.email)) { $("#er").textContent = tr("E-mail invalide : vérifie le format (exemple : nom@domaine.com)"); f.style.outline = "2px solid var(--bad)"; f.focus(); return; }
+        if (dupCard(data.nom, data.email, e && e.id)) { $("#er").textContent = tr(DUP_MSG); f.style.outline = "2px solid var(--bad)"; return; }
       }
       if (last) finish(); else { i++; step(); }
     };
@@ -2087,7 +2070,6 @@ window.__syncApply = function () {
 // Connexion Supabase + première synchronisation, puis affichage (si sync.js est absent : démarrage normal)
 (window.SyncReady || function (f) { f(); })(function () {
   load();
-  seed();
   render();
 });
 </script>
