@@ -1,0 +1,256 @@
+/*
+ * Synchronisation en ligne (Supabase) pour ME Pass Admin.
+ *
+ * Principe : l'application continue d'utiliser localStorage (rapide, fonctionne hors-ligne).
+ * Ce fichier recopie automatiquement certaines clés vers la table Supabase "app_data"
+ * et applique en direct (Realtime) les changements venant des autres téléphones.
+ *
+ * Clés synchronisées : liste, profil créateur et poèmes (voir SYNC_KEYS).
+ * Clés NON synchronisées (propres à chaque téléphone) : code PIN, empreinte, thème, langue.
+ */
+(function () {
+  "use strict";
+
+  var SUPABASE_URL = "https://jwrzoxbqkgzhcionvqus.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_JkxbaAB8qLJOntR8TmD_wQ_2zJDJmrI";   // clé publique : la sécurité est assurée par les règles RLS
+  var TABLE = "app_data";
+  var SYNC_KEYS = ["coffre.data.v2", "coffre.creator.v1", "tono_added", "tono_deleted", "tono_edited"];
+  var STORE_KEY = "coffre.data.v2", SEED_KEY = "coffre.seeded.v1", TONO_ADD_KEY = "tono_added";
+  var DIRTY_KEY = "sb.dirty", LINK_PREFIX = "sb.linked.";
+
+  if (!window.supabase || !window.supabase.createClient) { console.warn("Supabase indisponible : mode local."); return; }
+
+  var ls = window.localStorage;
+  var rawSet = Storage.prototype.setItem;
+  var applying = false;
+  var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: ls }
+  });
+  var uid = null, email = "", channel = null, started = false, readyCb = null, readyDone = false;
+  var online = true, pushing = false, pushTimer = null, applyTimer = null;
+  var lastSeen = {};   // dernière valeur connue (forme canonique) par clé : évite les échos
+
+  // ---------- utilitaires ----------
+  function canon(v) {
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+    return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + canon(v[k]); }).join(",") + "}";
+  }
+  function readLocal(k) { try { var r = ls.getItem(k); return r === null ? undefined : JSON.parse(r); } catch (e) { return undefined; } }
+  function writeLocal(k, v) { applying = true; try { rawSet.call(ls, k, JSON.stringify(v)); } catch (e) {} applying = false; lastSeen[k] = canon(v); }
+  function getDirty() { try { return JSON.parse(ls.getItem(DIRTY_KEY) || "{}") || {}; } catch (e) { return {}; } }
+  function setDirty(d) { applying = true; try { rawSet.call(ls, DIRTY_KEY, JSON.stringify(d)); } catch (e) {} applying = false; refreshBadge(); }
+  function isSyncKey(k) { return SYNC_KEYS.indexOf(k) >= 0; }
+  function idOf(k, x) { return k === STORE_KEY ? x && x.id : k === TONO_ADD_KEY ? String(x && x.titre || "").trim().toLowerCase() : null; }
+  function mergeArr(k, remote, local) {   // première liaison d'un téléphone : on garde tout, sans doublon
+    if (k !== STORE_KEY && k !== TONO_ADD_KEY) return remote;
+    var seen = {}, out = [];
+    remote.concat(local).forEach(function (x) { var i = idOf(k, x); if (i && seen[i]) return; if (i) seen[i] = 1; out.push(x); });
+    return out;
+  }
+  function errMsg(e) {
+    var m = String(e && e.message || e || "");
+    if (/invalid login/i.test(m)) return "E-mail ou mot de passe incorrect.";
+    if (/already registered|already been registered/i.test(m)) return "Ce compte existe déjà : utilisez « Se connecter ».";
+    if (/password.*(at least|short)/i.test(m)) return "Mot de passe trop court (6 caractères minimum).";
+    if (/email.*(invalid|valid)/i.test(m)) return "Adresse e-mail invalide.";
+    if (/confirm/i.test(m)) return "Confirmez d'abord votre e-mail (ou désactivez « Confirm email » dans Supabase).";
+    if (/fetch|network|failed|timeout/i.test(m)) return "Pas de connexion Internet.";
+    return m || "Erreur inconnue.";
+  }
+
+  // ---------- interception des écritures de l'application ----------
+  Storage.prototype.setItem = function (k, v) {
+    rawSet.call(this, k, v);
+    if (this === ls && !applying && isSyncKey(k)) {
+      var d = getDirty(); d[k] = 1; setDirty(d);
+      schedulePush();
+    }
+  };
+
+  // ---------- envoi vers Supabase ----------
+  function schedulePush(delay) { clearTimeout(pushTimer); pushTimer = setTimeout(push, delay == null ? 700 : delay); }
+  async function push() {
+    if (!uid || pushing) return;
+    var d = getDirty(), keys = Object.keys(d).filter(isSyncKey);
+    if (!keys.length) return;
+    pushing = true;
+    try {
+      var rows = [];
+      keys.forEach(function (k) {
+        var v = readLocal(k);
+        if (v !== undefined) rows.push({ user_id: uid, key: k, value: v, updated_at: new Date().toISOString() });
+      });
+      if (rows.length) {
+        var r = await sb.from(TABLE).upsert(rows, { onConflict: "user_id,key" });
+        if (r.error) throw r.error;
+        rows.forEach(function (row) { lastSeen[row.key] = canon(row.value); });
+      }
+      var d2 = getDirty();
+      keys.forEach(function (k) { if (canon(readLocal(k)) === lastSeen[k] || readLocal(k) === undefined) delete d2[k]; });
+      setDirty(d2);
+      online = true;
+    } catch (e) { online = false; console.warn("Envoi différé :", e && e.message); }
+    pushing = false; refreshBadge();
+    if (Object.keys(getDirty()).length && online) schedulePush(1500);
+  }
+
+  // ---------- réception depuis Supabase ----------
+  async function pullAll() {
+    var r = await sb.from(TABLE).select("key,value").in("key", SYNC_KEYS);
+    if (r.error) throw r.error;
+    var remote = {}; (r.data || []).forEach(function (x) { remote[x.key] = x.value; });
+    var dirty = getDirty(), first = !ls.getItem(LINK_PREFIX + uid), changed = false;
+    SYNC_KEYS.forEach(function (k) {
+      var loc = readLocal(k), has = Object.prototype.hasOwnProperty.call(remote, k);
+      if (dirty[k]) return;                                   // modification locale en attente : elle gagne
+      if (!has) { if (loc !== undefined) dirty[k] = 1; return; }   // première mise en ligne des données de ce téléphone
+      var val = remote[k];
+      if (first && Array.isArray(val) && Array.isArray(loc) && loc.length) {
+        val = mergeArr(k, val, loc);
+        if (canon(val) !== canon(remote[k])) dirty[k] = 1;
+      }
+      if (canon(val) !== canon(loc)) { writeLocal(k, val); changed = true; } else { lastSeen[k] = canon(val); }
+    });
+    if (remote[STORE_KEY] !== undefined) { applying = true; try { rawSet.call(ls, SEED_KEY, "1"); } catch (e) {} applying = false; }
+    applying = true; try { rawSet.call(ls, LINK_PREFIX + uid, "1"); } catch (e) {} applying = false;
+    setDirty(dirty);
+    online = true;
+    return changed;
+  }
+  function onRemote(payload) {
+    var row = payload && payload.new;
+    if (!row || !isSyncKey(row.key)) return;
+    if (getDirty()[row.key]) return;
+    var c = canon(row.value);
+    if (c === lastSeen[row.key] || c === canon(readLocal(row.key))) { lastSeen[row.key] = c; return; }
+    writeLocal(row.key, row.value);
+    scheduleApply();
+  }
+  function scheduleApply() {
+    clearTimeout(applyTimer);
+    applyTimer = setTimeout(function () {
+      var ok = false;
+      try { ok = window.__syncApply ? window.__syncApply() : false; } catch (e) {}
+      if (!ok) scheduleApply();   // fenêtre ouverte ou saisie en cours : on réessaie plus tard
+    }, 800);
+  }
+  function subscribe() {
+    if (channel) { try { sb.removeChannel(channel); } catch (e) {} }
+    channel = sb.channel("app_data_" + uid)
+      .on("postgres_changes", { event: "*", schema: "public", table: TABLE, filter: "user_id=eq." + uid }, onRemote)
+      .subscribe(function (status) {
+        if (status === "SUBSCRIBED") { online = true; refreshBadge(); resync(); }
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") { online = false; refreshBadge(); }
+      });
+  }
+  async function resync() {   // rattrape ce qui a pu être manqué (hors-ligne, application en arrière-plan)
+    if (!uid) return;
+    try { if (await pullAll()) scheduleApply(); } catch (e) { online = false; }
+    refreshBadge(); push();
+  }
+
+  // ---------- démarrage ----------
+  function finishReady() { if (readyDone) return; readyDone = true; if (readyCb) { var f = readyCb; readyCb = null; f(); } }
+  async function afterLogin(session) {
+    uid = session.user.id; email = session.user.email || "";
+    try { await pullAll(); } catch (e) { online = false; }
+    finishReady();
+    subscribe(); push(); refreshBadge();
+  }
+  async function start() {
+    if (started) return; started = true;
+    var hasStored = false;
+    try { for (var i = 0; i < ls.length; i++) { var k = ls.key(i); if (k && /^sb-.*-auth-token$/.test(k)) hasStored = true; } } catch (e) {}
+    // hors-ligne avec un compte déjà connecté : on ouvre quand même l'application avec les données locales
+    if (hasStored) setTimeout(function () { if (!readyDone) finishReady(); }, 5000);
+    var s = null;
+    try { var r = await sb.auth.getSession(); s = r && r.data && r.data.session; } catch (e) {}
+    if (s) { afterLogin(s); return; }
+    if (hasStored && !navigator.onLine) { finishReady(); return; }
+    showLogin();
+  }
+  sb.auth.onAuthStateChange(function (ev, session) {
+    if (ev === "SIGNED_IN" && session && !uid) afterLogin(session);
+  });
+  window.addEventListener("online", function () { online = true; resync(); });
+  window.addEventListener("offline", function () { online = false; refreshBadge(); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) resync(); });
+  setInterval(function () { if (uid && Object.keys(getDirty()).length) push(); }, 15000);
+
+  window.SyncReady = function (cb) { readyCb = cb; if (readyDone) { readyCb = null; cb(); } else start(); };
+
+  // ---------- interface : connexion ----------
+  var css = document.createElement("style");
+  css.textContent =
+    "#sbauth{position:fixed;inset:0;z-index:99999;background:var(--bg,#f3f1ea);color:var(--ink,#1f2420);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font-family:system-ui,sans-serif}" +
+    "#sbauth .bx,#sbpanel .bx{width:100%;max-width:360px;background:var(--card,#fff);border:1px solid var(--line,#dcd8cc);border-radius:18px;padding:22px;box-sizing:border-box}" +
+    "#sbauth h2,#sbpanel h2{margin:0 0 6px;font-size:20px}#sbauth p,#sbpanel p{margin:0 0 14px;color:var(--mut,#6b726c);font-size:14px}" +
+    "#sbauth input{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:13px;border-radius:12px;border:1px solid var(--line,#dcd8cc);background:var(--fld,#fff);color:var(--ink,#1f2420);font-size:16px}" +
+    ".sbb{display:block;width:100%;height:46px;margin:0 0 8px;border-radius:12px;border:1px solid var(--line,#dcd8cc);background:var(--card,#fff);color:var(--ink,#1f2420);font-size:16px;font-weight:600}" +
+    ".sbb.pri{background:var(--acc,#2f5d46);border-color:var(--acc,#2f5d46);color:#fff}.sbb.bad{color:var(--bad,#a8372b)}.sbb:disabled{opacity:.6}" +
+    "#sberr{min-height:18px;margin:0 0 8px;color:var(--bad,#a8372b);font-size:14px}" +
+    "#sbpanel{position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;color:var(--ink,#1f2420);font-family:system-ui,sans-serif}" +
+    "#sbbadge{position:fixed;left:14px;bottom:18px;z-index:9;width:38px;height:38px;border-radius:50%;border:1px solid var(--line,#dcd8cc);background:var(--card,#fff);color:var(--ink,#1f2420);font-size:18px;line-height:1;padding:0;opacity:.85}" +
+    "#sbbadge i{position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#2e9e57;border:2px solid var(--card,#fff)}#sbbadge.off i{background:#c98a1b}";
+  document.head.appendChild(css);
+
+  function showLogin() {
+    if (document.getElementById("sbauth")) return;
+    var o = document.createElement("div"); o.id = "sbauth";
+    o.innerHTML = '<div class="bx"><h2>Connexion</h2><p>Connectez-vous pour retrouver vos données sur tous vos téléphones.</p>' +
+      '<input id="sbem" type="email" autocomplete="username" placeholder="Adresse e-mail">' +
+      '<input id="sbpw" type="password" autocomplete="current-password" placeholder="Mot de passe (6 caractères min.)">' +
+      '<div id="sberr"></div>' +
+      '<button class="sbb pri" id="sbin">Se connecter</button><button class="sbb" id="sbup">Créer le compte</button></div>';
+    document.body.appendChild(o);
+    var err = o.querySelector("#sberr"), b1 = o.querySelector("#sbin"), b2 = o.querySelector("#sbup");
+    async function go(signup) {
+      var em = o.querySelector("#sbem").value.trim(), pw = o.querySelector("#sbpw").value;
+      if (!em || !pw) { err.textContent = "Entrez l'e-mail et le mot de passe."; return; }
+      err.textContent = ""; b1.disabled = b2.disabled = true;
+      try {
+        var r = signup ? await sb.auth.signUp({ email: em, password: pw }) : await sb.auth.signInWithPassword({ email: em, password: pw });
+        if (r.error) throw r.error;
+        if (!r.data.session) throw new Error("confirm");
+        o.remove();
+        if (!uid) afterLogin(r.data.session);
+      } catch (e) { err.textContent = errMsg(e); b1.disabled = b2.disabled = false; }
+    }
+    b1.onclick = function () { go(false); }; b2.onclick = function () { go(true); };
+  }
+
+  // ---------- interface : pastille et panneau de compte ----------
+  function refreshBadge() {
+    var b = document.getElementById("sbbadge");
+    if (!uid) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement("button"); b.id = "sbbadge"; b.setAttribute("aria-label", "Synchronisation");
+      b.innerHTML = "☁<i></i>"; b.onclick = openPanel; document.body.appendChild(b);
+    }
+    var pending = Object.keys(getDirty()).length;
+    b.className = (online && !pending) ? "" : "off";
+  }
+  function closePanel() { var p = document.getElementById("sbpanel"); if (p) p.remove(); }
+  window.__sbClosePanel = closePanel;
+  function openPanel() {
+    if (document.getElementById("sbpanel")) return;
+    var pending = Object.keys(getDirty()).length;
+    var p = document.createElement("div"); p.id = "sbpanel";
+    p.innerHTML = '<div class="bx"><h2>Synchronisation</h2><p>Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br>' +
+      (online && !pending ? "✓ Données à jour sur ce téléphone." : pending ? "⏳ " + pending + " élément(s) en attente d'envoi." : "⚠ Hors-ligne : envoi dès le retour du réseau.") + '</p>' +
+      '<button class="sbb pri" id="sbnow">Synchroniser maintenant</button>' +
+      '<button class="sbb bad" id="sbout">Se déconnecter</button><button class="sbb" id="sbcl">Fermer</button></div>';
+    document.body.appendChild(p);
+    p.onclick = function (e) { if (e.target === p) closePanel(); };
+    p.querySelector("#sbcl").onclick = closePanel;
+    p.querySelector("#sbnow").onclick = async function () { this.disabled = true; this.textContent = "Synchronisation…"; await resync(); closePanel(); };
+    var out = p.querySelector("#sbout"), armed = false;
+    out.onclick = async function () {
+      if (!armed) { armed = true; out.textContent = pending ? "Confirmer (données non envoyées perdues)" : "Confirmer la déconnexion"; return; }
+      try { await push(); await sb.auth.signOut(); } catch (e) {}
+      SYNC_KEYS.concat([SEED_KEY, DIRTY_KEY]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
+      location.reload();
+    };
+  }
+})();
