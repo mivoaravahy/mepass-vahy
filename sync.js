@@ -190,9 +190,7 @@
     ".sbb{display:block;width:100%;height:46px;margin:0 0 8px;border-radius:12px;border:1px solid var(--line,#dcd8cc);background:var(--card,#fff);color:var(--ink,#1f2420);font-size:16px;font-weight:600}" +
     ".sbb.pri{background:var(--acc,#2f5d46);border-color:var(--acc,#2f5d46);color:#fff}.sbb.bad{color:var(--bad,#a8372b)}.sbb:disabled{opacity:.6}" +
     "#sberr{min-height:18px;margin:0 0 8px;color:var(--bad,#a8372b);font-size:14px}" +
-    "#sbpanel{position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;color:var(--ink,#1f2420);font-family:system-ui,sans-serif}" +
-    "#sbbadge{position:fixed;left:14px;bottom:18px;z-index:9;width:38px;height:38px;border-radius:50%;border:1px solid var(--line,#dcd8cc);background:var(--card,#fff);color:var(--ink,#1f2420);font-size:18px;line-height:1;padding:0;opacity:.85}" +
-    "#sbbadge i{position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#2e9e57;border:2px solid var(--card,#fff)}#sbbadge.off i{background:#c98a1b}";
+    ".me .sbdot{position:absolute;right:-1px;bottom:-1px;width:17px;height:17px;border-radius:50%;background:#2e9e57;border:3px solid var(--bg,#fff);box-sizing:border-box;pointer-events:none}.me .sbdot.off{background:#c98a1b}";
   document.head.appendChild(css);
 
   function showLogin() {
@@ -220,37 +218,45 @@
     b1.onclick = function () { go(false); }; b2.onclick = function () { go(true); };
   }
 
-  // ---------- interface : pastille et panneau de compte ----------
-  function refreshBadge() {
-    var b = document.getElementById("sbbadge");
-    if (!uid) { if (b) b.remove(); return; }
-    if (!b) {
-      b = document.createElement("button"); b.id = "sbbadge"; b.setAttribute("aria-label", "Synchronisation");
-      b.innerHTML = "☁<i></i>"; b.onclick = openPanel; document.body.appendChild(b);
-    }
+  // ---------- interface : pastille sur la photo du créateur + tiroir dans les Paramètres ----------
+  function dotCls() { return (online && !Object.keys(getDirty()).length) ? "" : " off"; }
+  window.__syncDot = function () { return uid ? '<i class="sbdot' + dotCls() + '"></i>' : ""; };   // utilisé par le bouton du créateur (index.html)
+  function statusText() {
     var pending = Object.keys(getDirty()).length;
-    b.className = (online && !pending) ? "" : "off";
+    return online && !pending ? "✓ Données à jour sur ce téléphone." : pending ? "⏳ " + pending + " élément(s) en attente d'envoi." : "⚠ Hors-ligne : envoi dès le retour du réseau.";
   }
-  function closePanel() { var p = document.getElementById("sbpanel"); if (p) p.remove(); }
-  window.__sbClosePanel = closePanel;
-  function openPanel() {
-    if (document.getElementById("sbpanel")) return;
-    var pending = Object.keys(getDirty()).length;
-    var p = document.createElement("div"); p.id = "sbpanel";
-    p.innerHTML = '<div class="bx"><h2>Synchronisation</h2><p>Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br>' +
-      (online && !pending ? "✓ Données à jour sur ce téléphone." : pending ? "⏳ " + pending + " élément(s) en attente d'envoi." : "⚠ Hors-ligne : envoi dès le retour du réseau.") + '</p>' +
-      '<button class="sbb pri" id="sbnow">Synchroniser maintenant</button>' +
-      '<button class="sbb bad" id="sbout">Se déconnecter</button><button class="sbb" id="sbcl">Fermer</button></div>';
-    document.body.appendChild(p);
-    p.onclick = function (e) { if (e.target === p) closePanel(); };
-    p.querySelector("#sbcl").onclick = closePanel;
-    p.querySelector("#sbnow").onclick = async function () { this.disabled = true; this.textContent = "Synchronisation…"; await resync(); closePanel(); };
-    var out = p.querySelector("#sbout"), armed = false;
-    out.onclick = async function () {
+  function refreshBadge() {
+    var old = document.getElementById("sbbadge"); if (old) old.remove();   // ancien bouton flottant (supprimé)
+    document.querySelectorAll(".me").forEach(function (m) {
+      var d = m.querySelector(".sbdot");
+      if (!uid) { if (d) d.remove(); return; }
+      if (!d) { d = document.createElement("i"); m.appendChild(d); }
+      d.className = "sbdot" + dotCls();
+    });
+    var st = document.getElementById("sbstat"); if (st) st.textContent = statusText();
+  }
+  window.__sbClosePanel = function () {};
+  window.__syncCard = function (openKey) {
+    var body = uid
+      ? '<p class="note">Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br><span id="sbstat">' + statusText() + '</span></p>' +
+        '<div class="row"><button class="p" id="sbnow">Synchroniser maintenant</button><button id="sbout">Se déconnecter</button></div>'
+      : '<p class="note">Non connecté.</p>';
+    return '<details class="card dr"' + (openKey === "sync" ? " open" : "") + '><summary>☁ Synchronisation</summary><div class="in">' + body + '</div></details>';
+  };
+  window.__syncBind = function (d) {
+    var now = d.querySelector("#sbnow");
+    if (now) now.onclick = async function () {
+      this.disabled = true; this.textContent = "Synchronisation…";
+      try { await resync(); } catch (e) {}
+      if (window.settingsDialog) window.settingsDialog("sync");
+    };
+    var out = d.querySelector("#sbout"), armed = false;
+    if (out) out.onclick = async function () {
+      var pending = Object.keys(getDirty()).length;
       if (!armed) { armed = true; out.textContent = pending ? "Confirmer (données non envoyées perdues)" : "Confirmer la déconnexion"; return; }
       try { await push(); await sb.auth.signOut(); } catch (e) {}
       SYNC_KEYS.concat([SEED_KEY, DIRTY_KEY]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
       location.reload();
     };
-  }
+  };
 })();
