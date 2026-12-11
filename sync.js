@@ -28,6 +28,8 @@
   });
   var uid = null, email = "", channel = null, started = false, readyCb = null, readyDone = false;
   var online = true, pushing = false, pushTimer = null, applyTimer = null;
+  var errPush = "", errPull = "";   // dernier message d'erreur de Supabase (affiché dans Paramètres › Synchronisation)
+  function eMsg(e) { return String((e && (e.message || e.details || e.hint)) || e || "Erreur inconnue") + (e && e.code ? " [" + e.code + "]" : ""); }
   var GUEST_KEY = "sb.guest.token", G_KNOWN = "sb.guest.known", G_PEND = "sb.guest.pending";
   function gtok() { try { return ls.getItem(GUEST_KEY) || ""; } catch (e) { return ""; } }
   var guest = !!gtok(), gFlushing = false;   // mode invité : accès par code à 6 chiffres (consultation + ajout seulement)
@@ -90,12 +92,13 @@
         var r = await sb.from(TABLE).upsert(rows, { onConflict: "user_id,key" });
         if (r.error) throw r.error;
         rows.forEach(function (row) { lastSeen[row.key] = canon(row.value); });
+        errPush = "";
       }
       var d2 = getDirty();
       keys.forEach(function (k) { if (canon(readLocal(k)) === lastSeen[k] || readLocal(k) === undefined) delete d2[k]; });
       setDirty(d2);
       online = true;
-    } catch (e) { online = false; console.warn("Envoi différé :", e && e.message); }
+    } catch (e) { online = false; errPush = eMsg(e); console.warn("Envoi différé :", e && e.message); }
     pushing = false; refreshBadge();
     if (Object.keys(getDirty()).length && online) schedulePush(1500);
   }
@@ -205,7 +208,7 @@
   async function resync() {   // rattrape ce qui a pu être manqué (hors-ligne, application en arrière-plan)
     if (guest) { guestSync(); return; }
     if (!uid) return;
-    try { if (await pullAll()) scheduleApply(); } catch (e) { online = false; }
+    try { if (await pullAll()) scheduleApply(); errPull = ""; } catch (e) { online = false; errPull = eMsg(e); }
     refreshBadge(); push();
   }
 
@@ -213,7 +216,7 @@
   function finishReady() { if (readyDone) return; readyDone = true; if (readyCb) { var f = readyCb; readyCb = null; f(); } }
   async function afterLogin(session) {
     uid = session.user.id; email = session.user.email || "";
-    try { await pullAll(); } catch (e) { online = false; }
+    try { await pullAll(); errPull = ""; } catch (e) { online = false; errPull = eMsg(e); }
     finishReady();
     subscribe(); push(); refreshBadge();
   }
@@ -316,6 +319,7 @@
   window.__syncDot = function () { return uid ? '<i class="sbdot' + dotCls() + '"></i>' : ""; };   // utilisé par le bouton du créateur (index.html)
   function statusText() {
     var pending = Object.keys(getDirty()).length;
+    if (errPush || errPull) return "⚠ Erreur Supabase : " + (errPush ? "envoi — " + errPush : "réception — " + errPull);
     return online && !pending ? "✓ Données à jour sur ce téléphone." : pending ? "⏳ " + pending + " élément(s) en attente d'envoi." : "⚠ Hors-ligne : envoi dès le retour du réseau.";
   }
   function refreshBadge() {
@@ -351,7 +355,7 @@
       '<p class="note">Tu peux consulter et ajouter des membres. La modification et la suppression sont désactivées.</p>' +
       '<div class="row"><button id="gqt">Quitter le mode invité</button></div></div></details>';
     var body = uid
-      ? '<p class="note">Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br><span id="sbstat">' + statusText() + '</span></p>' +
+      ? '<p class="note">Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br><span id="sbstat">' + statusText().replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</span></p>' +
         '<div class="row"><button class="p" id="sbnow">Synchroniser maintenant</button><button id="sbout">Se déconnecter</button></div>'
       : '<p class="note">Non connecté.</p>';
     return '<details class="card dr"' + (openKey === "sync" ? " open" : "") + '><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Synchronisation</span></summary><div class="in">' + body + '</div></details>';
