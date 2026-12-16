@@ -2089,5 +2089,72 @@ window.__syncApply = function () {
   render();
 });
 </script>
+<!-- Bulle de téléchargement APK : visible partout, déplaçable -->
+<style>
+#apk-bulle{position:fixed;left:0;top:0;z-index:2147483647;display:flex;align-items:center;gap:8px;box-sizing:border-box;margin:0;padding:12px 16px;border-radius:10px;background:#1b7f4b;color:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:0 6px 20px rgba(0,0,0,.35);font:600 14px/1.2 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-decoration:none;white-space:nowrap;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#apk-bulle:active{cursor:grabbing}
+@media print{#apk-bulle{display:none}}
+</style>
+<script>
+(() => {
+  const b = document.createElement("a");
+  b.id = "apk-bulle";
+  b.href = "https://github.com/mivoaravahy/ME-Pass-Admin-Supabase/releases/latest/download/ME-Pass-Admin.apk";
+  b.setAttribute("download", "ME-Pass-Admin.apk");   // sur place, sans nouvel onglet
+  b.draggable = false;
+  b.textContent = "⬇ Télécharger l'APK";
+
+  const M = 6;
+  let pos = null, start = null, moved = false;
+  try { pos = JSON.parse(localStorage.getItem("apk-bulle-pos")); } catch (e) {}
+
+  function place(x, y) {
+    const w = document.documentElement.clientWidth, h = window.innerHeight;
+    b.style.left = Math.max(M, Math.min(x, w - b.offsetWidth - M)) + "px";
+    b.style.top  = Math.max(M, Math.min(y, h - b.offsetHeight - M)) + "px";
+  }
+  function replace() {
+    if (pos) place(pos.x, pos.y);
+    else place(window.innerWidth, window.innerHeight - b.offsetHeight - 90);
+  }
+  // Les fenêtres modales passent au-dessus de tout : la bulle les suit.
+  function mount() {
+    const open = [...document.querySelectorAll("dialog")].filter(d => d.matches(":modal"));
+    const host = open.pop() || document.body;
+    if (b.parentNode !== host) { host.appendChild(b); replace(); }
+  }
+
+  b.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    start = { x: e.clientX, y: e.clientY, l: b.offsetLeft, t: b.offsetTop };
+    moved = false;
+    b.setPointerCapture(e.pointerId);
+  });
+  b.addEventListener("pointermove", e => {
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (Math.hypot(dx, dy) > 6) moved = true;
+    if (moved) place(start.l + dx, start.t + dy);
+  });
+  const end = () => {
+    if (start && moved) {
+      pos = { x: b.offsetLeft, y: b.offsetTop };
+      try { localStorage.setItem("apk-bulle-pos", JSON.stringify(pos)); } catch (e) {}
+    }
+    start = null;
+  };
+  b.addEventListener("pointerup", end);
+  b.addEventListener("pointercancel", end);
+  // Un glissement ne doit pas lancer le téléchargement ni déclencher l'application.
+  b.addEventListener("click", e => {
+    e.stopPropagation();
+    if (moved) { e.preventDefault(); moved = false; }
+  });
+
+  mount(); replace();
+  new MutationObserver(mount).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+  window.addEventListener("resize", replace);
+})();
+</script>
 </body>
 </html>
