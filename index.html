@@ -201,8 +201,8 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .fab{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-weight:400}
 .pm{padding:6px 2px 130px}
 .tbub{opacity:0;pointer-events:none;transition:opacity 1.2s ease,transform .1s;z-index:10;display:flex;align-items:center;justify-content:center;cursor:pointer}   /* la forme, la taille, la couleur et les lueurs viennent de .fab : identique au bouton « + » */
-.poem.sl{animation:tsl .4s ease-out}
-.poem.sr{animation:tsr .4s ease-out}
+.poem.pgl{animation:tsl .4s ease-out}
+.poem.pgr{animation:tsr .4s ease-out}
 @keyframes tsl{from{opacity:0;transform:translateX(34px)}to{opacity:1;transform:none}}
 @keyframes tsr{from{opacity:0;transform:translateX(-34px)}to{opacity:1;transform:none}}
 .tbub.show{opacity:1;pointer-events:auto;transition:opacity .25s}
@@ -1252,7 +1252,7 @@ document.addEventListener("touchend", ev => {
   el.style.transform = `translateX(${dx < 0 ? -window.innerWidth : window.innerWidth}px)`; el.style.opacity = "0";
   setTimeout(() => {
     const n = TONOS.length; tonoSel = tonoLast = (tonoSel + (dx < 0 ? 1 : n - 1)) % n;
-    tonoAnim = dx < 0 ? " sl" : " sr"; window.scrollTo(0, 0); render();
+    tonoAnim = dx < 0 ? " pgl" : " pgr"; window.scrollTo(0, 0); render();
   }, 500);
 }, { passive: true });
 document.addEventListener("touchcancel", () => { tonoTx = null; tonoDrag = null; tonoLock = 0; const el = tonoEl(); if (el) { el.style.transform = ""; el.style.opacity = ""; } }, { passive: true });
