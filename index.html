@@ -470,6 +470,8 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() +
 const svcKey = e => (e.nom || "").trim().toLowerCase();
 const svcName = e => (e.nom || "").trim() || tr("Sans nom");
 const isGuest = () => !!(window.__isGuest && window.__isGuest());   // mode invité : consultation + ajout seulement
+// invité sans l'option « admin » : il voit la liste des membres, pas leurs données (__isGuestAdmin vient de sync.js)
+const hideData = () => isGuest() && !(window.__isGuestAdmin && window.__isGuestAdmin());
 const emKey = s => String(s || "").trim().toLowerCase();
 // un membre ne peut pas avoir deux cartes avec le même e-mail
 const dupCard = (nom, email, exceptId) => emKey(email) && entries.find(x => x.id !== exceptId && svcKey(x) === svcKey({ nom }) && emKey(x.email) === emKey(email));
@@ -1115,7 +1117,7 @@ function renderHome() {
   const app = $("#app");
   const q = query.trim().toLowerCase();
   const list = groups().filter(s => !q || s.name.toLowerCase().includes(q) ||
-    s.items.some(e => [e.email, e.note].some(x => (x || "").toLowerCase().includes(q))));
+    (!hideData() && s.items.some(e => [e.email, e.note].some(x => (x || "").toLowerCase().includes(q)))));
   app.innerHTML = `
   ${topBar(`<span class="note crt">${tr("Créateur")}</span>`, true)}
   ${warn()}
@@ -1314,20 +1316,20 @@ function tonoCancelAsk() {   // Annuler / bouton Retour du téléphone dans le f
   confirmBox(tr(tonoEdit >= 0 ? "Annuler la modification ?" : "Annuler l'enregistrement ?"), tr("Le texte saisi sera perdu."), tr("Oui, annuler"), true).then(ok => { if (ok) leave(); });
 }
 function tonoRowMenuClose() { const m = document.getElementById("trm"); if (m) m.remove(); const b = document.getElementById("trb"); if (b) b.remove(); }
-function tonoRowMenu(i, btn) {   // menu « ⋮ » : Modifier / Supprimer
-  if (isGuest()) return;
+function tonoRowMenu(i, btn) {   // menu « ⋮ » : Modifier / Supprimer (invité : Modifier seulement)
   tonoRowMenuClose();
   const r = btn.getBoundingClientRect(), app = $("#app");
   const bk = document.createElement("div"); bk.id = "trb"; bk.className = "tbd"; bk.onclick = tonoRowMenuClose;
   const m = document.createElement("div"); m.id = "trm"; m.className = "trm";
   m.style.top = Math.min(r.bottom + 4, window.innerHeight - 110) + "px"; m.style.right = Math.max(8, window.innerWidth - r.right) + "px";
-  m.innerHTML = `<button type="button" data-a="edit">${esc(tr("Modifier"))}</button><button type="button" data-a="del" class="dng">${esc(tr("Supprimer"))}</button>`;
+  m.innerHTML = `<button type="button" data-a="edit">${esc(tr("Modifier"))}</button>${isGuest() ? "" : `<button type="button" data-a="del" class="dng">${esc(tr("Supprimer"))}</button>`}`;
   m.onclick = async ev => {
     const b = ev.target.closest("[data-a]"); if (!b) return;
     tonoRowMenuClose();
-    if (b.dataset.a === "edit") { tonoEdit = i; tonoAdd = true; window.scrollTo(0, 0); render(); return; }
     const x = TONOS[i]; if (!x) return;
-    if (!await confirmBox(tr("Supprimer ce tononkalo ?"), `« ${x.titre} » ` + tr("sera supprimé définitivement."), tr("Supprimer"), true)) return;
+    if (b.dataset.a === "edit") { if (!await pinBox(tr("Modifier le Tononkalo"), tr("Entre le code pour confirmer."), false)) return; tonoEdit = i; tonoAdd = true; window.scrollTo(0, 0); render(); return; }
+    if (isGuest()) return;
+    if (!await pinBox(tr("Supprimer ce tononkalo ?"), `« ${x.titre} » ` + tr("sera supprimé définitivement."), false)) return;
     if (x.add) { const ad = tonoAddedGet(); ad.splice(x.ai, 1); try { localStorage.setItem(TONO_ADD_KEY, JSON.stringify(ad)); } catch (e) {} TONOS.forEach(y => { if (y.add && y.ai > x.ai) y.ai--; }); }
     else { const dl = tonoLs(TONO_DEL_KEY, []); if (!dl.includes(x.okey)) dl.push(x.okey); tonoLsSet(TONO_DEL_KEY, dl); const ed = tonoLs(TONO_EDT_KEY, {}); delete ed[x.okey]; tonoLsSet(TONO_EDT_KEY, ed); }
     TONOS.splice(i, 1); if (tonoSel >= TONOS.length) tonoSel = Math.max(0, TONOS.length - 1); tonoLast = -1;
@@ -1368,7 +1370,7 @@ function memberMenu(g, btn) {   // « ⋮ » de la page d'un membre : petit menu
 }
 function renderTono() {
   const app = $("#app"), t = TONOS[tonoSel];
-  const rowOf = (x, i) => `<div class="tit${i === tonoSel ? " on" : ""}" data-i="${i}"><div class="tt"><b>${esc(x.titre)}</b>${x.ecr ? `<span class="wr">Mpanoratra : ${esc(x.ecr)}</span>` : ""}<span>${esc((x.strophes[0] || [""])[0])}</span></div>${isGuest() ? "" : `<button type="button" class="tdots" data-d="${i}" aria-label="${esc(tr("Plus d'actions"))}"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>`}</div>`;
+  const rowOf = (x, i) => `<div class="tit${i === tonoSel ? " on" : ""}" data-i="${i}"><div class="tt"><b>${esc(x.titre)}</b>${x.ecr ? `<span class="wr">Mpanoratra : ${esc(x.ecr)}</span>` : ""}<span>${esc((x.strophes[0] || [""])[0])}</span></div><button type="button" class="tdots" data-d="${i}" aria-label="${esc(tr("Plus d'actions"))}"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button></div>`;
   const nrm = z => String(z || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const noRes = `<div class="tnr">${esc(tr("Aucun résultat"))}</div>`;
   const rowsHtml = () => {   // liste filtrée par la recherche (titre, auteur ou texte du poème) ; les index d'origine sont conservés
@@ -1443,7 +1445,7 @@ function renderTono() {
   const main = !tonoReady ? "" : tonoMode === "list" || !t
     ? (TONOS.length ? `<div class="tlw"><div class="tsr"><input id="tq" type="search" autocomplete="off" placeholder="${esc(tr("Rechercher un tononkalo…"))}" value="${esc(tonoQ)}"></div><div class="tlist" id="tlist">${rows || noRes}</div></div>` : none)
     : `<div class="poem${an}" data-pfx="${prefs.pfx}"><div class="tx">${t.strophes.map(st => `<p class="st">${st.map(esc).join("<br>")}</p>`).join("")}</div>${t.ecr ? `<p class="wr">Mpanoratra :<span>${esc(t.ecr)}</span></p>` : ""}</div>`;
-  const menu = tonoMenu ? `<div class="tmenu"><button type="button" data-o="list">${ICO_LIST}${esc(tr("Liste"))}</button><button type="button" data-o="style">${ICO_STYLE}${esc(tr("Style"))}</button>${isGuest() ? "" : `<button type="button" data-o="add">${ICO_ADD}${esc(tr("Ajouter"))}</button>`}</div>` : "";
+  const menu = tonoMenu ? `<div class="tmenu"><button type="button" data-o="list">${ICO_LIST}${esc(tr("Liste"))}</button><button type="button" data-o="style">${ICO_STYLE}${esc(tr("Style"))}</button><button type="button" data-o="add">${ICO_ADD}${esc(tr("Ajouter"))}</button></div>` : "";
   const drawer = tonoStyle ? `<div class="tdr" id="tdr"><div class="gr"></div><h3>${esc(tr("Style du poème"))}</h3><div class="opts">${PFX.map(([v, l]) => `<button type="button" data-v="${v}" class="${prefs.pfx === v ? "on" : ""}">${v === "none" ? esc(tr("Normal")) : l}</button>`).join("")}</div></div>` : "";
   const topH = `<div class="top">${menuBar()}<span class="sp"></span><span class="note crt">Tononkalo</span><span style="width:44px;flex:none"></span></div>`;
   const head = tonoReady && tonoMode !== "list" && t   // poème ouvert : l'en-tête et le titre forment UN SEUL bloc collant
@@ -1534,14 +1536,14 @@ function renderMenu() {
   const app = $("#app");
   const q = query.trim().toLowerCase();
   const list = groups().filter(s => !q || s.name.toLowerCase().includes(q) ||
-    s.items.some(e => [e.email, e.note].some(x => (x || "").toLowerCase().includes(q))));
+    (!hideData() && s.items.some(e => [e.email, e.note].some(x => (x || "").toLowerCase().includes(q)))));
   app.innerHTML = `
   <div class="stkw">${topBar("")}
   <input id="q" placeholder="${tr("Rechercher un service ou un e-mail…")}" value="${esc(query)}"></div>
   ${warn()}
   ${list.map(s => {
     const first = s.items.find(e => e.email) || {}, val = first.email || "";
-    const many = s.items.length > 1, open = openSet.has(s.key);
+    const many = !hideData() && s.items.length > 1, open = many && openSet.has(s.key);
     const chev = many ? `<button class="ib" data-t="chev" aria-label="${tr("Afficher les comptes")}"><svg viewBox="0 0 24 24"><path d="${open ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}"/></svg></button>` : "";
     return `
     <div class="card svc mb" data-key="${esc(s.key)}">
@@ -1549,7 +1551,7 @@ function renderMenu() {
         ${avatar(s.name, photoOf(s.items), "", false)}
         <div style="flex:1;min-width:0">
           <div class="nm">${esc(s.name)}</div>
-          <div class="bar"><span class="vv" style="flex:1">${esc(val || "(" + tr("sans e-mail") + ")")}</span>${chev}</div>
+          ${hideData() ? "" : `<div class="bar"><span class="vv" style="flex:1">${esc(val || "(" + tr("sans e-mail") + ")")}</span>${chev}</div>`}
         </div>
       </div>
       ${open ? `<div class="ls"><div class="em" style="color:#7d848c">${fmt("{n} comptes", { n: s.items.length })}</div>${s.items.map(e => `<div class="em">• ${esc(e.email || "(" + tr("sans e-mail") + ")")}</div>`).join("")}</div>` : ""}
@@ -1570,6 +1572,15 @@ function renderMenu() {
 
 function renderService(g) {
   const app = $("#app");
+  if (hideData()) {
+    app.innerHTML = `${topBar("")}
+    <div class="row" style="gap:14px;margin-bottom:12px">${avatar(g.name, photoOf(g.items), "big", false)}
+      <div><h1>${esc(g.name)}</h1>${g.admin ? '<span class="adm">ADMIN</span>' : ""}</div></div>
+    <div class="card note">${esc(tr("Les données de ce membre sont réservées à l'invité admin."))}</div>
+    <dialog id="dlg"></dialog>`;
+    app.onclick = null;
+    return;
+  }
   app.innerHTML = `
   ${topBar(isGuest() ? "" : `<button type="button" class="mdots" id="mdots" aria-label="${esc(tr("Plus d'actions"))}"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>`)}
   <div class="row" style="gap:14px;margin-bottom:12px">${avatar(g.name, photoOf(g.items), "big", !isGuest())}
@@ -2077,73 +2088,6 @@ window.__syncApply = function () {
   load();
   render();
 });
-</script>
-<!-- Bulle de téléchargement APK : visible partout, déplaçable -->
-<style>
-#apk-bulle{position:fixed;left:0;top:0;z-index:2147483647;display:flex;align-items:center;gap:8px;box-sizing:border-box;margin:0;padding:12px 16px;border-radius:10px;background:#1b7f4b;color:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:0 6px 20px rgba(0,0,0,.35);font:600 14px/1.2 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-decoration:none;white-space:nowrap;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#apk-bulle:active{cursor:grabbing}
-@media print{#apk-bulle{display:none}}
-</style>
-<script>
-(() => {
-  const b = document.createElement("a");
-  b.id = "apk-bulle";
-  b.href = "https://github.com/mivoaravahy/ME-Pass-Admin-Supabase/releases/latest/download/app-debug.apk";
-  b.setAttribute("download", "app-debug.apk");   // sur place, sans nouvel onglet
-  b.draggable = false;
-  b.textContent = "⬇ Télécharger l'APK";
-
-  const M = 6;
-  let pos = null, start = null, moved = false;
-  try { pos = JSON.parse(localStorage.getItem("apk-bulle-pos")); } catch (e) {}
-
-  function place(x, y) {
-    const w = document.documentElement.clientWidth, h = window.innerHeight;
-    b.style.left = Math.max(M, Math.min(x, w - b.offsetWidth - M)) + "px";
-    b.style.top  = Math.max(M, Math.min(y, h - b.offsetHeight - M)) + "px";
-  }
-  function replace() {
-    if (pos) place(pos.x, pos.y);
-    else place(window.innerWidth, window.innerHeight - b.offsetHeight - 90);
-  }
-  // Les fenêtres modales passent au-dessus de tout : la bulle les suit.
-  function mount() {
-    const open = [...document.querySelectorAll("dialog")].filter(d => d.matches(":modal"));
-    const host = open.pop() || document.body;
-    if (b.parentNode !== host) { host.appendChild(b); replace(); }
-  }
-
-  b.addEventListener("pointerdown", e => {
-    if (e.button) return;
-    start = { x: e.clientX, y: e.clientY, l: b.offsetLeft, t: b.offsetTop };
-    moved = false;
-    b.setPointerCapture(e.pointerId);
-  });
-  b.addEventListener("pointermove", e => {
-    if (!start) return;
-    const dx = e.clientX - start.x, dy = e.clientY - start.y;
-    if (Math.hypot(dx, dy) > 6) moved = true;
-    if (moved) place(start.l + dx, start.t + dy);
-  });
-  const end = () => {
-    if (start && moved) {
-      pos = { x: b.offsetLeft, y: b.offsetTop };
-      try { localStorage.setItem("apk-bulle-pos", JSON.stringify(pos)); } catch (e) {}
-    }
-    start = null;
-  };
-  b.addEventListener("pointerup", end);
-  b.addEventListener("pointercancel", end);
-  // Un glissement ne doit pas lancer le téléchargement ni déclencher l'application.
-  b.addEventListener("click", e => {
-    e.stopPropagation();
-    if (moved) { e.preventDefault(); moved = false; }
-  });
-
-  mount(); replace();
-  new MutationObserver(mount).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
-  window.addEventListener("resize", replace);
-})();
 </script>
 </body>
 </html>

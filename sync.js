@@ -28,12 +28,12 @@
   });
   var uid = null, email = "", channel = null, started = false, readyCb = null, readyDone = false;
   var online = true, pushing = false, pushTimer = null, applyTimer = null;
-  var errPush = "", errPull = "";   // dernier message d'erreur de Supabase (affiché dans Paramètres › Synchronisation)
-  function eMsg(e) { return String((e && (e.message || e.details || e.hint)) || e || "Erreur inconnue") + (e && e.code ? " [" + e.code + "]" : ""); }
   var GUEST_KEY = "sb.guest.token", G_KNOWN = "sb.guest.known", G_PEND = "sb.guest.pending";
+  var G_ADMIN = "sb.guest.admin", G_TONO = "sb.guest.tono";   // option admin de l'invité ; Tononkalo en attente d'envoi
   function gtok() { try { return ls.getItem(GUEST_KEY) || ""; } catch (e) { return ""; } }
-  var guest = !!gtok(), gFlushing = false;   // mode invité : accès par code à 6 chiffres (consultation + ajout seulement)
+  var guest = !!gtok(), gFlushing = false;   // mode invité : accès par code à 6 chiffres (aucune suppression)
   window.__isGuest = function () { return guest; };
+  window.__isGuestAdmin = function () { try { return guest && ls.getItem(G_ADMIN) === "1"; } catch (e) { return false; } };
   var lastSeen = {};   // dernière valeur connue (forme canonique) par clé : évite les échos
 
   // ---------- utilitaires ----------
@@ -67,9 +67,10 @@
 
   // ---------- interception des écritures de l'application ----------
   Storage.prototype.setItem = function (k, v) {
+    var before = this === ls && guest && !applying ? readLocal(k) : undefined;
     rawSet.call(this, k, v);
     if (this === ls && !applying && isSyncKey(k)) {
-      if (guest) { if (k === STORE_KEY) guestDetect(); return; }
+      if (guest) { if (k === STORE_KEY) guestDetect(); else guestTono(k, before, readLocal(k)); return; }
       var d = getDirty(); d[k] = 1; setDirty(d);
       schedulePush();
     }
@@ -92,13 +93,12 @@
         var r = await sb.from(TABLE).upsert(rows, { onConflict: "user_id,key" });
         if (r.error) throw r.error;
         rows.forEach(function (row) { lastSeen[row.key] = canon(row.value); });
-        errPush = "";
       }
       var d2 = getDirty();
       keys.forEach(function (k) { if (canon(readLocal(k)) === lastSeen[k] || readLocal(k) === undefined) delete d2[k]; });
       setDirty(d2);
       online = true;
-    } catch (e) { online = false; errPush = eMsg(e); console.warn("Envoi différé :", e && e.message); }
+    } catch (e) { online = false; console.warn("Envoi différé :", e && e.message); }
     pushing = false; refreshBadge();
     if (Object.keys(getDirty()).length && online) schedulePush(1500);
   }
@@ -114,6 +114,21 @@
     if (add.length) jset(G_PEND, pend.concat(add));
     guestFlush();
   }
+  function guestTono(k, before, after) {   // Tononkalo ajoutés ou modifiés par l'invité (jamais supprimés)
+    var ops = [];
+    if (k === TONO_ADD_KEY && Array.isArray(after)) {
+      var old = Array.isArray(before) ? before : [];
+      after.forEach(function (p, i) {
+        if (i >= old.length) ops.push({ op: "add", poem: p });
+        else if (canon(p) !== canon(old[i])) ops.push({ op: "edit", old: old[i].titre, poem: p });
+      });
+    } else if (k === "tono_edited" && after) {
+      Object.keys(after).forEach(function (key) {
+        if (!before || canon(before[key] || null) !== canon(after[key])) ops.push({ op: "file", key: key, poem: after[key] });
+      });
+    }
+    if (ops.length) { jset(G_TONO, jget(G_TONO, []).concat(ops)); guestFlush(); }
+  }
   function guestMerge(remote) {   // liste du serveur + ajouts encore en attente d'envoi
     var ids = {}, pend = jget(G_PEND, []);
     remote.forEach(function (x) { ids[x.id] = 1; });
@@ -124,6 +139,13 @@
     if (!guest || gFlushing) return;
     gFlushing = true;
     try {
+      var ops = jget(G_TONO, []);
+      while (ops.length) {
+        var t = await sb.rpc("guest_tono", { p_token: gtok(), p_op: ops[0] });
+        if (t.error) throw t.error;
+        if (t.data === null) { guestQuit(); return; }
+        ops = jget(G_TONO, []).slice(1); jset(G_TONO, ops);
+      }
       var pend = jget(G_PEND, []);
       while (pend.length) {
         var r = await sb.rpc("guest_add_entry", { p_token: gtok(), p_entry: pend[0] });
@@ -142,8 +164,12 @@
     if (r.error) throw r.error;
     if (r.data === null) { guestQuit(); return false; }
     var changed = false;
+    var adm = r.data.__admin === true ? "1" : "0";
+    if (ls.getItem(G_ADMIN) !== adm) { rawSet.call(ls, G_ADMIN, adm); changed = true; }
+    var waiting = jget(G_TONO, []).length > 0;
     SYNC_KEYS.forEach(function (k) {
       var v = r.data[k]; if (v === undefined) return;
+      if (waiting && k.indexOf("tono_") === 0) return;   // ne pas écraser ce qui n'est pas encore envoyé
       if (k === STORE_KEY) { if (!Array.isArray(v)) return; v = guestMerge(v); }
       if (canon(v) !== canon(readLocal(k))) { writeLocal(k, v); changed = true; }
     });
@@ -152,7 +178,7 @@
   }
   async function guestSync() { await guestFlush(); try { if (await guestPull()) scheduleApply(); } catch (e) { online = false; } }
   function guestQuit() {   // quitte le mode invité : on efface la copie des données sur ce téléphone
-    SYNC_KEYS.concat([GUEST_KEY, G_KNOWN, G_PEND, SEED_KEY, DIRTY_KEY]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
+    SYNC_KEYS.concat([GUEST_KEY, G_KNOWN, G_PEND, G_ADMIN, G_TONO, SEED_KEY, DIRTY_KEY]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
     location.reload();
   }
 
@@ -208,7 +234,7 @@
   async function resync() {   // rattrape ce qui a pu être manqué (hors-ligne, application en arrière-plan)
     if (guest) { guestSync(); return; }
     if (!uid) return;
-    try { if (await pullAll()) scheduleApply(); errPull = ""; } catch (e) { online = false; errPull = eMsg(e); }
+    try { if (await pullAll()) scheduleApply(); } catch (e) { online = false; }
     refreshBadge(); push();
   }
 
@@ -216,7 +242,7 @@
   function finishReady() { if (readyDone) return; readyDone = true; if (readyCb) { var f = readyCb; readyCb = null; f(); } }
   async function afterLogin(session) {
     uid = session.user.id; email = session.user.email || "";
-    try { await pullAll(); errPull = ""; } catch (e) { online = false; errPull = eMsg(e); }
+    try { await pullAll(); } catch (e) { online = false; }
     finishReady();
     subscribe(); push(); refreshBadge();
   }
@@ -319,7 +345,6 @@
   window.__syncDot = function () { return uid ? '<i class="sbdot' + dotCls() + '"></i>' : ""; };   // utilisé par le bouton du créateur (index.html)
   function statusText() {
     var pending = Object.keys(getDirty()).length;
-    if (errPush || errPull) return "⚠ Erreur Supabase : " + (errPush ? "envoi — " + errPush : "réception — " + errPull);
     return online && !pending ? "✓ Données à jour sur ce téléphone." : pending ? "⏳ " + pending + " élément(s) en attente d'envoi." : "⚠ Hors-ligne : envoi dès le retour du réseau.";
   }
   function refreshBadge() {
@@ -341,7 +366,8 @@
     return '<details class="card dr" id="ivcard"' + (openKey === "invite" ? " open" : "") + '><summary><span class="sl"><span class="si">' + KEY + '</span>Invitation</span></summary><div class="in">' +
       '<p class="note">Code à donner à un invité (usage unique : il change dès qu\'il est utilisé).</p>' +
       '<div id="ivcode" style="font-size:30px;font-weight:700;letter-spacing:.18em;text-align:center;padding:10px 0;font-family:ui-monospace,monospace">······</div>' +
-      '<p class="note" id="ivnote">L\'invité peut consulter et ajouter des membres, mais ni modifier ni supprimer.</p>' +
+      '<p class="note" id="ivnote">L\'invité peut ajouter des membres et des Tononkalo, modifier les Tononkalo, mais rien supprimer.</p>' +
+      '<label style="display:flex;gap:10px;align-items:center;margin:0 0 10px"><input type="checkbox" id="ivadm" disabled> Option admin : voir les données des membres</label>' +
       '<div class="row"><button id="ivcp">Copier</button><button id="ivnew">Nouveau code</button></div>' +
       '<div class="row" style="margin-top:8px"><button id="ivrv">Retirer tous les invités</button></div></div></details>';
   };
@@ -352,10 +378,10 @@
   }
   window.__syncCard = function (openKey) {
     if (guest) return '<details class="card dr"' + (openKey === "sync" ? " open" : "") + '><summary><span class="sl"><span class="si">' + CLOUD + '</span>Mode invité</span></summary><div class="in">' +
-      '<p class="note">Tu peux consulter et ajouter des membres. La modification et la suppression sont désactivées.</p>' +
+      '<p class="note">Tu peux ajouter des membres et des Tononkalo, et modifier les Tononkalo. La suppression est désactivée.</p>' +
       '<div class="row"><button id="gqt">Quitter le mode invité</button></div></div></details>';
     var body = uid
-      ? '<p class="note">Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br><span id="sbstat">' + statusText().replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</span></p>' +
+      ? '<p class="note">Compte : <b>' + email.replace(/[<>&"]/g, "") + '</b><br><span id="sbstat">' + statusText() + '</span></p>' +
         '<div class="row"><button class="p" id="sbnow">Synchroniser maintenant</button><button id="sbout">Se déconnecter</button></div>'
       : '<p class="note">Non connecté.</p>';
     return '<details class="card dr"' + (openKey === "sync" ? " open" : "") + '><summary><span class="sl"><span class="si"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Synchronisation</span></summary><div class="in">' + body + '</div></details>';
@@ -368,6 +394,18 @@
     };
     if (uid && d.querySelector("#ivcard")) {
       loadInvite(d);
+      var ad = d.querySelector("#ivadm");
+      if (ad) {
+        sb.rpc("invite_is_admin").then(function (r) { if (!r.error) { ad.checked = r.data === true; ad.disabled = false; } });
+        ad.onchange = async function () {   // changer l'option crée un nouveau code
+          ad.disabled = true;
+          try {
+            var r = await sb.rpc("set_invite_admin", { p_admin: ad.checked }); if (r.error) throw r.error;
+            var el = d.querySelector("#ivcode"); el.textContent = fmtCode(r.data); el.dataset.c = r.data || "";
+          } catch (e) { ad.checked = !ad.checked; if (window.toast) window.toast(errMsg(e)); }
+          ad.disabled = false;
+        };
+      }
       var cp = d.querySelector("#ivcp"), nw = d.querySelector("#ivnew"), rv = d.querySelector("#ivrv");
       if (cp) cp.onclick = function () { var c = d.querySelector("#ivcode").dataset.c; if (c && window.copy) window.copy(c); };
       if (nw) nw.onclick = function () { loadInvite(d, "new_invite_code"); };
