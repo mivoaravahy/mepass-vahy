@@ -34,6 +34,7 @@
   var guest = !!gtok(), gFlushing = false;   // mode invité : accès par code à 6 chiffres (aucune suppression)
   window.__isGuest = function () { return guest; };
   window.__isGuestAdmin = function () { try { return guest && ls.getItem(G_ADMIN) === "1"; } catch (e) { return false; } };
+  var SHARED_K = "tono_shared";   // tononkalo des AUTRES comptes : lecture seule, jamais renvoyés au serveur
   var lastSeen = {};   // dernière valeur connue (forme canonique) par clé : évite les échos
 
   // ---------- utilitaires ----------
@@ -55,12 +56,17 @@
     return out;
   }
   function errMsg(e) {
-    var m = String(e && e.message || e || "");
-    if (/invalid login/i.test(m)) return "E-mail ou mot de passe incorrect.";
-    if (/already registered|already been registered/i.test(m)) return "Ce compte existe déjà : utilisez « Se connecter ».";
+    var m = String(e && e.message || e || ""), c = String(e && e.code || "");
+    if (/rate.?limit/i.test(c + " " + m)) return "Trop d'e-mails envoyés. Réessayez dans une heure, ou désactivez « Confirm email » dans Supabase (Authentication › Sign In / Providers › Email).";
+    if (/signup_disabled|signups? (are )?(not allowed|disabled)/i.test(c + " " + m)) return "Les inscriptions sont désactivées dans Supabase (Authentication › Sign In / Providers › « Allow new users to sign up »).";
+    if (/email_not_confirmed|not confirmed/i.test(c + " " + m)) return "E-mail pas encore confirmé : ouvrez le message reçu, ou désactivez « Confirm email » dans Supabase.";
+    if (/weak_password|weak/i.test(c + " " + m)) return "Mot de passe trop faible : ajoutez des lettres, des chiffres ou des symboles (6 caractères minimum).";
+    if (/email_address_invalid/i.test(c)) return "Adresse e-mail refusée : utilisez une vraie adresse.";
+    if (/invalid login|invalid_credentials/i.test(c + " " + m)) return "E-mail ou mot de passe incorrect.";
+    if (/already registered|already been registered|user_already_exists/i.test(c + " " + m)) return "Ce compte existe déjà : utilisez « Se connecter ».";
     if (/password.*(at least|short)/i.test(m)) return "Mot de passe trop court (6 caractères minimum).";
     if (/email.*(invalid|valid)/i.test(m)) return "Adresse e-mail invalide.";
-    if (/confirm/i.test(m)) return "Confirmez d'abord votre e-mail (ou désactivez « Confirm email » dans Supabase).";
+    if (/^confirm$/i.test(m)) return "Compte créé, mais Supabase demande de confirmer l'e-mail : ouvrez le message reçu, ou désactivez « Confirm email » dans Supabase.";
     if (/fetch|network|failed|timeout/i.test(m)) return "Pas de connexion Internet.";
     return m || "Erreur inconnue.";
   }
@@ -101,6 +107,16 @@
     } catch (e) { online = false; console.warn("Envoi différé :", e && e.message); }
     pushing = false; refreshBadge();
     if (Object.keys(getDirty()).length && online) schedulePush(1500);
+  }
+
+  // ---------- tononkalo partagés (tous les utilisateurs) ----------
+  async function sharedPull() {
+    try {
+      var r = await sb.rpc("shared_tonos", guest ? { p_token: gtok() } : {});
+      if (r.error || !Array.isArray(r.data)) return false;      // SQL non installé ou hors-ligne : on garde la copie actuelle
+      if (canon(r.data) === canon(readLocal(SHARED_K))) return false;
+      writeLocal(SHARED_K, r.data); return true;
+    } catch (e) { return false; }
   }
 
   // ---------- mode invité ----------
@@ -174,11 +190,12 @@
       if (canon(v) !== canon(readLocal(k))) { writeLocal(k, v); changed = true; }
     });
     applying = true; try { rawSet.call(ls, SEED_KEY, "1"); } catch (e) {} applying = false;
+    if (await sharedPull()) changed = true;
     online = true; return changed;
   }
   async function guestSync() { await guestFlush(); try { if (await guestPull()) scheduleApply(); } catch (e) { online = false; } }
   function guestQuit() {   // quitte le mode invité : on efface la copie des données sur ce téléphone
-    SYNC_KEYS.concat([GUEST_KEY, G_KNOWN, G_PEND, G_ADMIN, G_TONO, SEED_KEY, DIRTY_KEY]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
+    SYNC_KEYS.concat([GUEST_KEY, G_KNOWN, G_PEND, G_ADMIN, G_TONO, SEED_KEY, DIRTY_KEY, SHARED_K]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
     location.reload();
   }
 
@@ -234,7 +251,7 @@
   async function resync() {   // rattrape ce qui a pu être manqué (hors-ligne, application en arrière-plan)
     if (guest) { guestSync(); return; }
     if (!uid) return;
-    try { if (await pullAll()) scheduleApply(); } catch (e) { online = false; }
+    try { var ch = await pullAll(); if ((await sharedPull()) || ch) scheduleApply(); } catch (e) { online = false; }
     refreshBadge(); push();
   }
 
@@ -243,6 +260,7 @@
   async function afterLogin(session) {
     uid = session.user.id; email = session.user.email || "";
     try { await pullAll(); } catch (e) { online = false; }
+    await sharedPull();
     finishReady();
     subscribe(); push(); refreshBadge();
   }
@@ -272,6 +290,9 @@
   document.addEventListener("visibilitychange", function () { if (!document.hidden) resync(); });
   setInterval(function () { if (uid && Object.keys(getDirty()).length) push(); }, 15000);
   setInterval(function () { if (guest && !document.hidden) guestSync(); }, 30000);
+  setInterval(function () { if (uid && !document.hidden) sharedPull().then(function (c) { if (c) scheduleApply(); }); }, 30000);   // tononkalo des autres comptes
+
+  window.__sbSession = function () { return { sb: sb, uid: uid, guest: guest }; };   // connexion partagée avec chat.js
 
   window.SyncReady = function (cb) { readyCb = cb; if (readyDone) { readyCb = null; cb(); } else start(); };
 
@@ -300,15 +321,36 @@
     var err = o.querySelector("#sberr"), b1 = o.querySelector("#sbin"), b2 = o.querySelector("#sbup");
     async function go(signup) {
       var em = o.querySelector("#sbem").value.trim(), pw = o.querySelector("#sbpw").value;
-      if (!em || !pw) { err.textContent = "Entrez l'e-mail et le mot de passe."; return; }
-      err.textContent = ""; b1.disabled = b2.disabled = true;
+      if (!em || !pw) { err.style.color = ""; err.textContent = "Entrez l'e-mail et le mot de passe."; return; }
+      err.style.color = ""; err.textContent = ""; b1.disabled = b2.disabled = true;
       try {
-        var r = signup ? await sb.auth.signUp({ email: em, password: pw }) : await sb.auth.signInWithPassword({ email: em, password: pw });
-        if (r.error) throw r.error;
+        var r;
+        if (signup) {
+          r = await sb.auth.signUp({ email: em, password: pw });
+          if (r.error) throw r.error;
+          var u = r.data && r.data.user;
+          // Supabase ne renvoie pas d'erreur pour un compte déjà créé quand « Confirm email » est actif : on le repère ici
+          if (u && u.identities && u.identities.length === 0) throw new Error("User already registered");
+          if (!r.data.session) {   // pas de session : on tente la connexion tout de suite (marche si « Confirm email » est désactivé)
+            var r2 = await sb.auth.signInWithPassword({ email: em, password: pw });
+            if (r2.error) {
+              if (/email_not_confirmed|not confirmed/i.test(String(r2.error.code || "") + " " + String(r2.error.message || ""))) {
+                err.style.color = "var(--mut,#6b726c)";
+                err.textContent = "Compte créé. Un e-mail de confirmation a été envoyé : ouvrez-le, puis revenez ici et appuyez sur « Se connecter ».";
+                b1.disabled = b2.disabled = false; return;
+              }
+              throw r2.error;
+            }
+            r = r2;
+          }
+        } else {
+          r = await sb.auth.signInWithPassword({ email: em, password: pw });
+          if (r.error) throw r.error;
+        }
         if (!r.data.session) throw new Error("confirm");
         o.remove();
         if (!uid) afterLogin(r.data.session);
-      } catch (e) { err.textContent = errMsg(e); b1.disabled = b2.disabled = false; }
+      } catch (e) { err.style.color = ""; err.textContent = errMsg(e); b1.disabled = b2.disabled = false; }
     }
     b1.onclick = function () { go(false); }; b2.onclick = function () { go(true); };
     o.querySelector("#sbgs").onclick = function () { guestForm(o); };
@@ -425,7 +467,7 @@
       var pending = Object.keys(getDirty()).length;
       if (!armed) { armed = true; out.textContent = pending ? "Confirmer (données non envoyées perdues)" : "Confirmer la déconnexion"; return; }
       try { await push(); await sb.auth.signOut(); } catch (e) {}
-      SYNC_KEYS.concat([SEED_KEY, DIRTY_KEY]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
+      SYNC_KEYS.concat([SEED_KEY, DIRTY_KEY, SHARED_K]).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
       location.reload();
     };
   };
