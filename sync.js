@@ -14,7 +14,7 @@
   var SUPABASE_URL = "https://jwrzoxbqkgzhcionvqus.supabase.co";
   var SUPABASE_KEY = "sb_publishable_JkxbaAB8qLJOntR8TmD_wQ_2zJDJmrI";   // clé publique : la sécurité est assurée par les règles RLS
   var TABLE = "app_data";
-  var SYNC_KEYS = ["coffre.data.v2", "coffre.creator.v1", "tono_added", "tono_deleted", "tono_edited"];
+  var SYNC_KEYS = ["coffre.data.v2", "coffre.creator.v1", "tono_added", "tono_deleted", "tono_edited", "tono_trash"];
   var STORE_KEY = "coffre.data.v2", SEED_KEY = "coffre.seeded.v1", TONO_ADD_KEY = "tono_added";
   var DIRTY_KEY = "sb.dirty", LINK_PREFIX = "sb.linked.";
 
@@ -48,25 +48,27 @@
   function getDirty() { try { return JSON.parse(ls.getItem(DIRTY_KEY) || "{}") || {}; } catch (e) { return {}; } }
   function setDirty(d) { applying = true; try { rawSet.call(ls, DIRTY_KEY, JSON.stringify(d)); } catch (e) {} applying = false; refreshBadge(); }
   function isSyncKey(k) { return SYNC_KEYS.indexOf(k) >= 0; }
-  function idOf(k, x) { return k === STORE_KEY ? x && x.id : k === TONO_ADD_KEY ? String(x && x.titre || "").trim().toLowerCase() : null; }
+  function idOf(k, x) { return k === STORE_KEY || k === "tono_trash" ? x && x.id : k === TONO_ADD_KEY ? String(x && x.titre || "").trim().toLowerCase() : null; }
   function mergeArr(k, remote, local) {   // première liaison d'un téléphone : on garde tout, sans doublon
-    if (k !== STORE_KEY && k !== TONO_ADD_KEY) return remote;
+    if (k !== STORE_KEY && k !== TONO_ADD_KEY && k !== "tono_trash") return remote;
     var seen = {}, out = [];
     remote.concat(local).forEach(function (x) { var i = idOf(k, x); if (i && seen[i]) return; if (i) seen[i] = 1; out.push(x); });
     return out;
   }
   function errMsg(e) {
     var m = String(e && e.message || e || ""), c = String(e && e.code || "");
-    if (/rate.?limit/i.test(c + " " + m)) return "Trop d'e-mails envoyés. Réessayez dans une heure, ou désactivez « Confirm email » dans Supabase (Authentication › Sign In / Providers › Email).";
+    if (/otp_expired|token has expired|otp.*invalid/i.test(c + " " + m)) return "Code incorrect ou expiré. Vérifiez-le ou demandez un nouveau code.";
+    if (/email_address_not_authorized|not authorized/i.test(c + " " + m)) return "Envoi impossible à cette adresse : le serveur d'e-mails (SMTP) doit être configuré dans Supabase.";
+    if (/rate.?limit|only request this after/i.test(c + " " + m)) return "Trop de demandes. Patientez un peu avant de réessayer.";
     if (/signup_disabled|signups? (are )?(not allowed|disabled)/i.test(c + " " + m)) return "Les inscriptions sont désactivées dans Supabase (Authentication › Sign In / Providers › « Allow new users to sign up »).";
-    if (/email_not_confirmed|not confirmed/i.test(c + " " + m)) return "E-mail pas encore confirmé : ouvrez le message reçu, ou désactivez « Confirm email » dans Supabase.";
+    if (/email_not_confirmed|not confirmed/i.test(c + " " + m)) return "E-mail pas encore confirmé : saisissez le code reçu par e-mail.";
     if (/weak_password|weak/i.test(c + " " + m)) return "Mot de passe trop faible : ajoutez des lettres, des chiffres ou des symboles (6 caractères minimum).";
     if (/email_address_invalid/i.test(c)) return "Adresse e-mail refusée : utilisez une vraie adresse.";
     if (/invalid login|invalid_credentials/i.test(c + " " + m)) return "E-mail ou mot de passe incorrect.";
     if (/already registered|already been registered|user_already_exists/i.test(c + " " + m)) return "Ce compte existe déjà : utilisez « Se connecter ».";
     if (/password.*(at least|short)/i.test(m)) return "Mot de passe trop court (6 caractères minimum).";
     if (/email.*(invalid|valid)/i.test(m)) return "Adresse e-mail invalide.";
-    if (/^confirm$/i.test(m)) return "Compte créé, mais Supabase demande de confirmer l'e-mail : ouvrez le message reçu, ou désactivez « Confirm email » dans Supabase.";
+    if (/^confirm$/i.test(m)) return "Compte créé : saisissez le code reçu par e-mail.";
     if (/fetch|network|failed|timeout/i.test(m)) return "Pas de connexion Internet.";
     return m || "Erreur inconnue.";
   }
@@ -331,21 +333,14 @@
           var u = r.data && r.data.user;
           // Supabase ne renvoie pas d'erreur pour un compte déjà créé quand « Confirm email » est actif : on le repère ici
           if (u && u.identities && u.identities.length === 0) throw new Error("User already registered");
-          if (!r.data.session) {   // pas de session : on tente la connexion tout de suite (marche si « Confirm email » est désactivé)
-            var r2 = await sb.auth.signInWithPassword({ email: em, password: pw });
-            if (r2.error) {
-              if (/email_not_confirmed|not confirmed/i.test(String(r2.error.code || "") + " " + String(r2.error.message || ""))) {
-                err.style.color = "var(--mut,#6b726c)";
-                err.textContent = "Compte créé. Un e-mail de confirmation a été envoyé : ouvrez-le, puis revenez ici et appuyez sur « Se connecter ».";
-                b1.disabled = b2.disabled = false; return;
-              }
-              throw r2.error;
-            }
-            r = r2;
-          }
+          if (!r.data.session) { codeForm(o, em, false); return; }   // code de validation envoyé par e-mail
         } else {
           r = await sb.auth.signInWithPassword({ email: em, password: pw });
-          if (r.error) throw r.error;
+          if (r.error) {
+            // compte créé mais pas encore validé : on renvoie un code et on affiche la saisie
+            if (/email_not_confirmed|not confirmed/i.test(String(r.error.code || "") + " " + String(r.error.message || ""))) { codeForm(o, em, true); return; }
+            throw r.error;
+          }
         }
         if (!r.data.session) throw new Error("confirm");
         o.remove();
@@ -354,6 +349,47 @@
     }
     b1.onclick = function () { go(false); }; b2.onclick = function () { go(true); };
     o.querySelector("#sbgs").onclick = function () { guestForm(o); };
+  }
+  function codeForm(o, em, send) {   // validation de l'inscription par le code reçu par e-mail
+    var bx = o.querySelector(".bx");
+    bx.innerHTML = '<h2>Validez votre e-mail</h2><p id="sbto"></p>' +
+      '<input id="sbcd" type="text" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="Code reçu" style="text-align:center;letter-spacing:.3em;font-size:24px">' +
+      '<div id="sberr"></div><button class="sbb pri" id="sbgo">Valider</button><button class="sbb" id="sbre">Renvoyer le code</button><button class="sbb" id="sbbk">← Retour</button>';
+    bx.querySelector("#sbto").textContent = "Saisissez le code envoyé à " + em + " (pensez à vérifier les spams).";
+    var err = bx.querySelector("#sberr"), inp = bx.querySelector("#sbcd"), go = bx.querySelector("#sbgo"), re = bx.querySelector("#sbre"), timer = null;
+    inp.focus();
+    inp.oninput = function () { inp.value = inp.value.replace(/\D/g, "").slice(0, 10); err.textContent = ""; };
+    function cooldown() {   // Supabase impose un délai entre deux envois
+      var n = 60; re.disabled = true; clearInterval(timer);
+      re.textContent = "Renvoyer le code (" + n + " s)";
+      timer = setInterval(function () {
+        n--; re.textContent = n > 0 ? "Renvoyer le code (" + n + " s)" : "Renvoyer le code";
+        if (n <= 0) { clearInterval(timer); re.disabled = false; }
+      }, 1000);
+    }
+    async function resend() {
+      re.disabled = true; err.textContent = "";
+      try {
+        var r = await sb.auth.resend({ type: "signup", email: em });
+        if (r.error) throw r.error;
+        cooldown();
+      } catch (e) { err.textContent = errMsg(e); re.disabled = false; }
+    }
+    async function check() {
+      if (inp.value.length < 6) { err.textContent = "Saisissez le code complet."; return; }
+      go.disabled = true; err.textContent = "";
+      try {
+        var r = await sb.auth.verifyOtp({ email: em, token: inp.value, type: "email" });
+        if (r.error) throw r.error;
+        if (!r.data.session) throw new Error("Validation impossible, réessayez.");
+        clearInterval(timer); o.remove();
+        if (!uid) afterLogin(r.data.session);
+      } catch (e) { err.textContent = errMsg(e); go.disabled = false; }
+    }
+    go.onclick = check; re.onclick = resend;
+    inp.onkeydown = function (ev) { if (ev.key === "Enter") check(); };
+    bx.querySelector("#sbbk").onclick = function () { clearInterval(timer); o.remove(); showLogin(); };
+    if (send) resend(); else cooldown();
   }
   function guestForm(o) {   // saisie du code d'invitation à 6 chiffres
     var bx = o.querySelector(".bx");
@@ -384,7 +420,7 @@
 
   // ---------- interface : pastille sur la photo du créateur + tiroir dans les Paramètres ----------
   function dotCls() { return (online && !Object.keys(getDirty()).length) ? "" : " off"; }
-  window.__syncDot = function () { return uid ? '<i class="sbdot' + dotCls() + '"></i>' : ""; };   // utilisé par le bouton du créateur (index.html)
+  window.__syncState = function () { return !uid ? "" : dotCls() ? " off" : " synced"; };   // couleur du point du « i » (index.html)
   function statusText() {
     var pending = Object.keys(getDirty()).length;
     return online && !pending ? "✓ Données à jour sur ce téléphone." : pending ? "⏳ " + pending + " élément(s) en attente d'envoi." : "⚠ Hors-ligne : envoi dès le retour du réseau.";
@@ -392,10 +428,8 @@
   function refreshBadge() {
     var old = document.getElementById("sbbadge"); if (old) old.remove();   // ancien bouton flottant (supprimé)
     document.querySelectorAll(".me").forEach(function (m) {
-      var d = m.querySelector(".sbdot");
-      if (!uid) { if (d) d.remove(); return; }
-      if (!d) { d = document.createElement("i"); m.appendChild(d); }
-      d.className = "sbdot" + dotCls();
+      m.classList.toggle("synced", !!uid && !dotCls());
+      m.classList.toggle("off", !!uid && !!dotCls());
     });
     var st = document.getElementById("sbstat"); if (st) st.textContent = statusText();
   }
