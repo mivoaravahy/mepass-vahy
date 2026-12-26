@@ -2594,12 +2594,13 @@ function navTrack() {   // mémorise l'écran quitté quand on passe entre la Li
   const now = navSnap(); if (!now) return;
   const inNav = x => x && (x.view === "list" || x.view === "tono");
   if (!inNav(now)) navStack = [];
-  else if (!navSkip && inNav(navLast) && (navLast.view !== now.view || navLast.tab !== now.tab)) { navStack.push(navLast); if (navStack.length > 20) navStack.shift(); }
+  else if (!navSkip && inNav(navLast) && navLast.view !== now.view) { navStack.push(navLast); if (navStack.length > 20) navStack.shift(); }
   navLast = now; navSkip = false;
 }
 function navBack() {
   const p = navStack.pop(); if (!p) return false;
   navSkip = true; view = p.view;
+  if (p.view === "list") navStack = [];   // revenu à la liste : le retour suivant va à l'accueil
   if (p.view === "list") { listTab = p.tab; listTonoOk = false; }
   else { tonoSel = tonoLast = p.sel; tonoMode = "poem"; tonoLoaded = true; tonoReady = true; }
   window.scrollTo(0, 0); render(); return true;
