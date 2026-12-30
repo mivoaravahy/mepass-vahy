@@ -26,6 +26,59 @@
   function T(k) { var lg = typeof prefs === "object" && prefs ? prefs.lg : "fr"; return (L[lg] || L.fr)[k]; }
 
   // état de l'écran (remis à zéro si le compte change)
+  // ---------- mot de passe de la discussion (verrou sur ce téléphone, ne chiffre pas les messages) ----------
+  var PW = {
+    fr: { pwNew: "Créez votre mot de passe.", pwAsk: "Entrez votre mot de passe.", pwOld: "Mot de passe", pwP: "Mot de passe (4 caractères minimum)", pw2: "Confirmez le mot de passe", pwBad: "Mot de passe incorrect.", pwShort: "4 caractères minimum, identiques dans les deux cases.", pwOff: "Désactiver le mot de passe", pwOn: "Activer le mot de passe", pwEd: "Modifier le mot de passe" },
+    en: { pwNew: "Create your password.", pwAsk: "Enter your password.", pwOld: "Password", pwP: "Password (4 characters minimum)", pw2: "Confirm the password", pwBad: "Wrong password.", pwShort: "4 characters minimum, identical in both boxes.", pwOff: "Turn off password", pwOn: "Turn on password", pwEd: "Change password" },
+    mg: { pwNew: "Mamoròna teny miafina.", pwAsk: "Ampidiro ny teny miafina.", pwOld: "Teny miafina", pwP: "Teny miafina (4 farafahakeliny)", pw2: "Avereno ny teny miafina", pwBad: "Diso ny teny miafina.", pwShort: "4 farafahakeliny, ary mitovy ny roa.", pwOff: "Esory ny teny miafina", pwOn: "Alefaso ny teny miafina", pwEd: "Ovay ny teny miafina" }
+  };
+  var ouvert = (location.hash.match(/libre=([^&]+)/) || [])[1] || null;   // compte déjà déverrouillé depuis l'entrée dans l'application
+  var choixFichier = 0;   // le choix d'une photo met l'application en arrière-plan sans la quitter
+  function dire(msg) { if (window.parent !== window) parent.postMessage(msg, "*"); }
+  function choisir() { choixFichier = Date.now(); dire({ choix: true }); }
+  var clicInput = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () { if (this.type === "file") choisir(); return clicInput.apply(this, arguments); };
+  document.addEventListener("click", function (e) { if (e.target && e.target.type === "file") choisir(); }, true);
+  document.addEventListener("visibilitychange", function () {   // on quitte l'application : mot de passe à redemander
+    if (document.hidden) { if (Date.now() - choixFichier > 3000) ouvert = null; }
+    else if (typeof view !== "undefined" && view === "chat") pwCheck();
+  });
+  function pwKey() { return "chat.pw." + S.uid; }
+  function pwGet() { try { return localStorage.getItem(pwKey()); } catch (e) { return null; } }
+  function pwSet(v) { try { localStorage.setItem(pwKey(), v); } catch (e) {} }
+  function pwHash(p) { return gHash("chpw|" + S.uid + "|" + p); }
+  function pwT(k) { var l = (typeof prefs !== "undefined" && prefs.lg) || "fr"; return (PW[l] || PW.fr)[k]; }
+  function pwClose() { var o = document.getElementById("chLock"); if (o) o.remove(); }
+  // mode : "new" (créer ou modifier), "ask" (entrer), "off" (désactiver)
+  function pwBox(mode, annulable) {
+    pwClose();
+    var o = document.createElement("div"); o.id = "chLock";
+    o.style.cssText = "position:fixed;inset:0;z-index:8000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg,#222831);color:#fff";
+    var champ = function (id, ph) { return '<input class="chin" id="' + id + '" type="password" style="width:100%;margin-bottom:10px" placeholder="' + esc(pwT(ph)) + '">'; };
+    o.innerHTML = '<form class="card" style="width:100%;max-width:360px"><p style="margin-top:0">' + esc(pwT(mode === "new" ? "pwNew" : "pwAsk")) + "</p>" +
+      (mode === "new" ? champ("pw1", "pwP") + champ("pw2", "pw2") : champ("pw1", "pwOld")) +
+      '<div id="pwErr" style="margin-bottom:8px"></div><button class="chbtn pri" type="submit">' + esc(T("ok")) + '</button> <button class="chbtn" type="button" id="pwNo">' + esc(T(annulable ? "cancel" : "back")) + "</button></form>";
+    o.querySelector("form").onsubmit = function (e) {
+      e.preventDefault();
+      var a = o.querySelector("#pw1").value, b = o.querySelector("#pw2"), err = o.querySelector("#pwErr");
+      if (mode === "new") {
+        if (a.length < 4 || a !== b.value) { err.textContent = pwT("pwShort"); return; }
+        pwSet(pwHash(a));
+      } else {
+        if (pwHash(a) !== pwGet()) { err.textContent = pwT("pwBad"); return; }
+        if (mode === "off") pwSet("off");
+      }
+      ouvert = S.uid; dire({ pwOk: S.uid }); pwClose(); paint(true);
+    };
+    o.querySelector("#pwNo").onclick = function () { pwClose(); if (!annulable) { view = "home"; render(); } };
+    document.body.appendChild(o);
+  }
+  function pwCheck() {
+    if (!S.loaded || !S.me || S.editing || ouvert === S.uid || document.getElementById("chLock")) return;
+    var c = pwGet();
+    if (c !== "off") pwBox(c ? "ask" : "new", false);
+  }
+
   var S;
   function fresh(uid) { return { uid: uid, loaded: false, error: "", me: null, members: [], msgs: [], peer: null, draft: "", editing: false, busy: false, channel: null, sig: "", photos: {}, noPhoto: false, pics: {}, admin: false }; }
   S = fresh(null);
@@ -326,6 +379,7 @@
     dots();
   }
   function dots() {   // menu ⋮ : dans la barre du haut (liste) et dans l'en-tête de la discussion
+    pwCheck();
     [document.getElementById("chTop"), document.querySelector("#chat .chdw")].forEach(function (h) {
       if (!h) return;
       if (!S.loaded || !S.me || S.editing) { h.innerHTML = ""; return; }
@@ -343,6 +397,8 @@
         if (h.id !== "chTop") item(T("wipe"), wipe);
         else {
           if (S.admin) item(T("photo"), pickPhoto);
+          if (pwGet() === "off") item(pwT("pwOn"), function () { pwBox("new", true); });
+          else { item(pwT("pwEd"), function () { pwBox("new", true); }); item(pwT("pwOff"), function () { pwBox("off", true); }); }
           item(T("rename"), function () { S.editing = true; paint(true); var i = document.getElementById("chNm"); if (i) i.focus(); });
         }
         h.appendChild(p);
